@@ -123,7 +123,13 @@ gopen --completion=zsh           # explicit shell (bash, zsh, fish)
 # Show version
 gopen -v
 gopen --version
+
+# Show help
+gopen -h
+gopen --help
 ```
+
+`-l` takes `N` or `N-M` with `N <= M`, and gopen opens one path at a time: anything else is an error.
 
 ## Examples
 

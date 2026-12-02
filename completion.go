@@ -43,7 +43,7 @@ _gopen() {
     esac
 
     if [[ "${cur}" == -* ]]; then
-        COMPREPLY=($(compgen -W "-v --version -c --copy -p --print -r --remote -l --line --commit --completion" -- "${cur}"))
+        COMPREPLY=($(compgen -W "-h --help -v --version -c --copy -p --print -r --remote -l --line --commit --completion" -- "${cur}"))
     else
         COMPREPLY=($(compgen -f -- "${cur}"))
     fi
@@ -58,6 +58,7 @@ const zshCompletion = `# gopen zsh completion
 
 _gopen() {
     _arguments \
+        '(-h --help)'{-h,--help}'[Show this help]' \
         '(-v --version)'{-v,--version}'[Print version information]' \
         '(-c --copy)'{-c,--copy}'[Copy URL to clipboard instead of opening browser]' \
         '(-p --print)'{-p,--print}'[Print the URL to stdout and exit]' \
@@ -75,6 +76,7 @@ const fishCompletion = `# gopen fish completion
 # Add to ~/.config/fish/config.fish:
 #   gopen --completion=fish | source
 
+complete -c gopen -s h -l help -d 'Show this help' -f
 complete -c gopen -s v -l version -d 'Print version information' -f
 complete -c gopen -s c -l copy -d 'Copy URL to clipboard instead of opening browser' -f
 complete -c gopen -s p -l print -d 'Print the URL to stdout and exit' -f
