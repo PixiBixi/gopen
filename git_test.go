@@ -310,8 +310,8 @@ func TestGetRepoContext(t *testing.T) {
 		if err != nil {
 			t.Fatalf("getRepoContext() error = %v", err)
 		}
-		if ctx.relPath != filepath.Join("pkg", "util") {
-			t.Errorf("relPath = %q, want %q", ctx.relPath, filepath.Join("pkg", "util"))
+		if ctx.relPath != "pkg/util" {
+			t.Errorf("relPath = %q, want %q", ctx.relPath, "pkg/util")
 		}
 	})
 

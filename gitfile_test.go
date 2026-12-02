@@ -1496,7 +1496,7 @@ func TestReadRepoContextFromDisk(t *testing.T) {
 		if err != nil {
 			t.Fatalf("readRepoContextFromDisk() error = %v", err)
 		}
-		want := filepath.Join("pkg", "util", "helper.go")
+		want := "pkg/util/helper.go"
 		if ctx.relPath != want {
 			t.Errorf("relPath = %q, want %q", ctx.relPath, want)
 		}
