@@ -46,7 +46,7 @@
     },
     {
       "description": "Actions and runner labels do not ship in the binary -> no release",
-      "matchManagers": ["github-actions", "github-runners"],
+      "matchManagers": ["github-actions"],
       "groupName": "github-actions",
       "semanticCommitType": "chore"
     },
