@@ -1384,6 +1384,8 @@ func containingDir(targetPath string) (string, error) {
 }
 
 // relativeToRoot computes the repo-relative path, mapping the root itself to "".
+// The result uses forward slashes: it becomes a URL path, and escapeURLPath
+// splits on "/" only, so a Windows backslash would be percent-encoded instead.
 func relativeToRoot(root, targetPath string) (string, error) {
 	rel, err := filepath.Rel(root, targetPath)
 	if err != nil {
@@ -1392,5 +1394,5 @@ func relativeToRoot(root, targetPath string) (string, error) {
 	if rel == "." {
 		return "", nil
 	}
-	return rel, nil
+	return filepath.ToSlash(rel), nil
 }

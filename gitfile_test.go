@@ -2680,3 +2680,16 @@ func BenchmarkGetRepoContext(b *testing.B) {
 		}
 	})
 }
+
+// The relative path becomes a URL path, so it must use forward slashes on every
+// OS: escapeURLPath would percent-encode a Windows backslash.
+func TestRelativeToRootUsesForwardSlashes(t *testing.T) {
+	root := t.TempDir()
+	got, err := relativeToRoot(root, filepath.Join(root, "pkg", "util", "helper.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "pkg/util/helper.go" {
+		t.Errorf("relativeToRoot() = %q, want %q", got, "pkg/util/helper.go")
+	}
+}
