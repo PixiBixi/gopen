@@ -42,9 +42,9 @@ Code is split across 7 files:
 |---|---|
 | `main.go` | Orchestration only (~50 lines) |
 | `args.go` | `config` struct, `parseArgs()`, `usage()` |
-| `git.go` | `repoContext` struct, `resolvePath()`, `getRepoContext()` (dispatches to the fast path with a fallback), `repoContextViaGit()` (subprocess fallback, four `git` invocations) |
+| `git.go` | `repoContext` struct, `resolvePath()`, `getRepoContext()` (dispatches to the fast path with a fallback), `repoContextViaGit()` (subprocess fallback, four `git` invocations, a fifth on a detached HEAD), `gitOutput()` (runs git, keeps the first line of its stderr in errors) |
 | `gitfile.go` | Pure-Go `.git` reader, the fast path: `configEntry`, `parseGitConfig()`, `firstConfigValue()`, `lastConfigValue()`, `readConfigFile()`, `branchFromHEAD()`, `isHexSHA()`, `isValidBranchName()`, `discoverRepoLayout()`, `needsGitFallback()`, `readRepoContextFromDisk()`, plus the `configScanner` machinery that resolves `include`/`includeIf` directives |
-| `url.go` | `provider` struct, `providers` slice, `buildWebURL()`, `detectProvider()`, `pathJoin()`, `convertToHTTPS()`, line anchor helpers |
+| `url.go` | `provider` struct, `providers` slice, `buildWebURL()`, `detectProvider()` (matches the host, then a `rootSegment` such as `/gitlab/`), `pathJoin()`, `remoteWebURL()` (remote to web base URL, drops credentials and SSH ports, errors on a remote with no web host), line anchor helpers |
 | `output.go` | `openBrowser()`, `copyToClipboard()` |
 | `completion.go` | `detectShell()`, `printCompletion()`, bash/zsh/fish completion scripts |
 
@@ -54,7 +54,7 @@ The flow in `main()` is strictly sequential:
 
 1. `parseArgs()`: custom flag parser; flags and positional args in any order, `--flag value`, `--flag=value`, `-fvalue` (for `-l`/`-r`). No stdlib `flag` package.
 2. `resolvePath()`: resolves target to absolute path; applies `GIT_PREFIX` (set by git when called via alias, changes cwd to repo root).
-3. `getRepoContext()`: tries `readRepoContextFromDisk()` (`gitfile.go`) first, a direct read of `.git` with no subprocess. Falls back to `repoContextViaGit()` (`git.go`, four `git` invocations) whenever the fast path can't be certain of the result: config includes it can't resolve, worktree config, unsupported ref storage, `GIT_CONFIG_*` env overrides, and the like. Either path returns the same `repoContext{baseURL, branch, relPath}`.
+3. `getRepoContext()`: tries `readRepoContextFromDisk()` (`gitfile.go`) first, a direct read of `.git` with no subprocess. Falls back to `repoContextViaGit()` (`git.go`, four `git` invocations) whenever the fast path can't be certain of the result: config includes it can't resolve, worktree config, unsupported ref storage, `GIT_CONFIG_*` env overrides, and the like. Either path returns the same `repoContext{baseURL, branch, commit, relPath}`, where `commit` is set instead of `branch` on a detached HEAD.
 4. `buildWebURL()`: detects provider, delegates to the matching `provider` struct.
 5. Output mode, precedence `print` > `copy` > `open`: `-p`/`--print` writes the bare URL to stdout and exits (for scripting), `-c`/`--copy` calls `copyToClipboard()`, otherwise `openBrowser()`.
 
@@ -64,7 +64,7 @@ The flow in `main()` is strictly sequential:
 
 ## Gotchas
 
-- **Adding a new flag**: update `parseArgs()` in `args.go` only. Boolean flags must match the full arg string (`arg == "-c"`), not just the first character.
+- **Adding a new flag**: update `parseArgs()` in `args.go` only. Value checks that span flags (line range, path count) go in `validate()`. Boolean flags must match the full arg string (`arg == "-c"`), not just the first character.
 - **`buildWebURL()` signature**: `(ctx repoContext, lineNumber, commitHash string)`, commit URLs use different path prefixes per platform (`/commit/`, `/-/commit/`, `/commits/`).
 - **`flag` package removed**: stdlib `flag` is not used; don't re-add it.
 - **Build command**: always `go build -o gopen .` (not `go build -o gopen main.go`) since code spans multiple files.
