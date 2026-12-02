@@ -260,9 +260,9 @@ func firstConfigValue(entries []configEntry, key string) (string, bool) {
 
 const (
 	headRefPrefix = "refs/heads/"
-	// detachedHEAD is what `git rev-parse --abbrev-ref HEAD` prints when HEAD
-	// is not on a branch. git rejects "HEAD" as a branch name, so it is
-	// unambiguous as a sentinel.
+	// detachedHEAD is what `git rev-parse --symbolic-full-name HEAD` prints
+	// when HEAD is not on a branch. git rejects "HEAD" as a branch name, so
+	// it is unambiguous as a sentinel.
 	detachedHEAD = "HEAD"
 )
 
@@ -298,10 +298,10 @@ func branchIsBorn(commonDir, branch string) bool {
 	return false
 }
 
-// branchFromHEAD reads gitDir/HEAD and returns the short branch name.
-// A detached HEAD yields the literal "HEAD", which is what
-// `git rev-parse --abbrev-ref HEAD` prints in that state.
-func branchFromHEAD(gitDir string) (string, error) {
+// branchFromHEAD reads gitDir/HEAD and returns the short branch name or, for a
+// detached HEAD, an empty branch and the commit it sits on, lowercased as
+// `git rev-parse HEAD` prints it.
+func branchFromHEAD(gitDir string) (branch, commit string, err error) {
 	path := filepath.Join(gitDir, "HEAD")
 
 	// core.preferSymlinkRefs makes HEAD a symlink to the loose ref file, and
@@ -314,15 +314,15 @@ func branchFromHEAD(gitDir string) (string, error) {
 	// worth the code: refuse and let the git binary answer.
 	info, err := os.Lstat(path)
 	if err != nil {
-		return "", fmt.Errorf("failed to stat HEAD: %w", err)
+		return "", "", fmt.Errorf("failed to stat HEAD: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("HEAD is a symlink (core.preferSymlinkRefs), which this cannot resolve")
+		return "", "", errors.New("HEAD is a symlink (core.preferSymlinkRefs), which this cannot resolve")
 	}
 
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("failed to read HEAD: %w", err)
+		return "", "", fmt.Errorf("failed to read HEAD: %w", err)
 	}
 	head := strings.TrimSpace(string(raw))
 
@@ -331,23 +331,23 @@ func branchFromHEAD(gitDir string) (string, error) {
 	// "ref: " prefix.
 	if ref, ok := strings.CutPrefix(head, "ref:"); ok {
 		ref = strings.TrimSpace(ref)
-		branch, ok := strings.CutPrefix(ref, headRefPrefix)
+		name, ok := strings.CutPrefix(ref, headRefPrefix)
 		// A bare prefix match isn't enough: anything trailing the ref on
 		// the same line (extra tokens, embedded whitespace) or spilling
 		// onto another line would otherwise be swallowed into what looks
 		// like a valid branch name. git itself refuses to treat such a
 		// HEAD as a ref at all, so reject it here too rather than risk
 		// silently returning a name git would never produce.
-		if !ok || !isValidBranchName(branch) {
-			return "", fmt.Errorf("HEAD points at %q, which is not a branch", ref)
+		if !ok || !isValidBranchName(name) {
+			return "", "", fmt.Errorf("HEAD points at %q, which is not a branch", ref)
 		}
-		return branch, nil
+		return name, "", nil
 	}
 
 	if isHexSHA(head) {
-		return detachedHEAD, nil
+		return "", strings.ToLower(head), nil
 	}
-	return "", fmt.Errorf("unrecognized HEAD content: %q", head)
+	return "", "", fmt.Errorf("unrecognized HEAD content: %q", head)
 }
 
 // isValidBranchName reports whether s is a name git itself would accept under
@@ -1306,7 +1306,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 		return repoContext{}, errors.New("configuration in scope can rewrite the remote URL")
 	}
 
-	branch, err := branchFromHEAD(layout.gitDir)
+	branch, commit, err := branchFromHEAD(layout.gitDir)
 	if err != nil {
 		return repoContext{}, err
 	}
@@ -1319,7 +1319,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 	// would be a silent divergence *and* a URL for a branch no forge has yet,
 	// so refuse and let the fallback produce the same error gopen returned
 	// before the fast path existed.
-	if branch != detachedHEAD && !branchIsBorn(layout.commonDir, branch) {
+	if commit == "" && !branchIsBorn(layout.commonDir, branch) {
 		return repoContext{}, fmt.Errorf("branch %q has no commit yet", branch)
 	}
 
@@ -1331,6 +1331,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 	return repoContext{
 		baseURL: convertToHTTPS(remoteURL),
 		branch:  branch,
+		commit:  commit,
 		relPath: relPath,
 	}, nil
 }

@@ -9,10 +9,13 @@ import (
 
 // provider defines how to build URLs for a specific git hosting platform.
 type provider struct {
-	match      func(baseURL string) bool
-	treeURL    func(base, ref, path string) string
-	commitURL  func(base, hash, path string) string
-	lineAnchor func(start, end string) string
+	match   func(baseURL string) bool
+	treeURL func(base, ref, path string) string
+	// treeAtCommitURL browses the tree at a commit, for a detached HEAD. Nil
+	// means treeURL already accepts a commit hash in place of a branch.
+	treeAtCommitURL func(base, hash, path string) string
+	commitURL       func(base, hash, path string) string
+	lineAnchor      func(start, end string) string
 }
 
 // pathJoin builds a slash-joined URL, skipping empty segments.
@@ -139,6 +142,12 @@ var providers = []provider{
 			}
 			return base + "?version=GB" + ref + "&path=/" + path
 		},
+		treeAtCommitURL: func(base, hash, path string) string {
+			if path == "" {
+				return base + "?version=GC" + hash
+			}
+			return base + "?version=GC" + hash + "&path=/" + path
+		},
 		commitURL: func(base, hash, path string) string {
 			if path == "" {
 				return pathJoin(base, "commit", hash)
@@ -151,6 +160,9 @@ var providers = []provider{
 		match: func(u string) bool { return strings.Contains(u, "gitea") },
 		treeURL: func(base, ref, path string) string {
 			return pathJoin(base, "src/branch", ref, path)
+		},
+		treeAtCommitURL: func(base, hash, path string) string {
+			return pathJoin(base, "src/commit", hash, path)
 		},
 		commitURL: func(base, hash, path string) string {
 			if path == "" {
@@ -182,6 +194,12 @@ var providers = []provider{
 				return pathJoin(base, "browse/refs/heads", ref, "--") + "/"
 			}
 			return pathJoin(base, "browse/refs/heads", ref, "--", path)
+		},
+		treeAtCommitURL: func(base, hash, path string) string {
+			if path == "" {
+				return pathJoin(base, "browse", hash, "--") + "/"
+			}
+			return pathJoin(base, "browse", hash, "--", path)
 		},
 		commitURL: func(base, hash, path string) string {
 			if path == "" {
@@ -234,9 +252,14 @@ func buildWebURL(ctx repoContext, lineNumber, commitHash string) string {
 	relPath := escapeURLPath(ctx.relPath)
 
 	var webURL string
-	if commitHash != "" {
+	switch {
+	case commitHash != "":
 		webURL = p.commitURL(ctx.baseURL, escapeURLSegment(commitHash), relPath)
-	} else {
+	case ctx.commit != "" && p.treeAtCommitURL != nil:
+		webURL = p.treeAtCommitURL(ctx.baseURL, escapeURLSegment(ctx.commit), relPath)
+	case ctx.commit != "":
+		webURL = p.treeURL(ctx.baseURL, escapeURLSegment(ctx.commit), relPath)
+	default:
 		webURL = p.treeURL(ctx.baseURL, ref, relPath)
 	}
 

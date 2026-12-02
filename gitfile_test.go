@@ -241,10 +241,11 @@ func TestFirstConfigValue(t *testing.T) {
 
 func TestBranchFromHEAD(t *testing.T) {
 	tests := []struct {
-		name    string
-		head    string
-		want    string
-		wantErr bool
+		name       string
+		head       string
+		want       string
+		wantCommit string
+		wantErr    bool
 	}{
 		{
 			name: "simple branch",
@@ -262,9 +263,9 @@ func TestBranchFromHEAD(t *testing.T) {
 			want: "main",
 		},
 		{
-			name: "detached HEAD returns the literal HEAD, as git does",
-			head: "9f2c1b7e4a8d3f6019b5c2e7a4d8f1b3c6e9a2d5\n",
-			want: "HEAD",
+			name:       "detached HEAD returns no branch and the lowercased commit",
+			head:       "9F2C1B7E4A8D3F6019B5C2E7A4D8F1B3C6E9A2D5\n",
+			wantCommit: "9f2c1b7e4a8d3f6019b5c2e7a4d8f1b3c6e9a2d5",
 		},
 		{
 			name:    "symref outside refs/heads is not a branch",
@@ -361,7 +362,7 @@ func TestBranchFromHEAD(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte(tt.head), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			got, err := branchFromHEAD(dir)
+			got, commit, err := branchFromHEAD(dir)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("expected an error, got %q", got)
@@ -371,14 +372,14 @@ func TestBranchFromHEAD(t *testing.T) {
 			if err != nil {
 				t.Fatalf("branchFromHEAD() error = %v", err)
 			}
-			if got != tt.want {
-				t.Errorf("branchFromHEAD() = %q, want %q", got, tt.want)
+			if got != tt.want || commit != tt.wantCommit {
+				t.Errorf("branchFromHEAD() = (%q, %q), want (%q, %q)", got, commit, tt.want, tt.wantCommit)
 			}
 		})
 	}
 
 	t.Run("missing HEAD file errors", func(t *testing.T) {
-		if _, err := branchFromHEAD(t.TempDir()); err == nil {
+		if _, _, err := branchFromHEAD(t.TempDir()); err == nil {
 			t.Error("expected an error for a missing HEAD file")
 		}
 	})
@@ -394,7 +395,7 @@ func TestBranchFromHEAD(t *testing.T) {
 		if err := os.Symlink(filepath.Join("refs", "heads", "main"), filepath.Join(dir, "HEAD")); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
-		if got, err := branchFromHEAD(dir); err == nil {
+		if got, _, err := branchFromHEAD(dir); err == nil {
 			t.Errorf("branchFromHEAD() = %q, want an error so the caller falls back to git", got)
 		}
 	})

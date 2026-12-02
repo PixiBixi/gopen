@@ -332,6 +332,34 @@ func TestBuildWebURL(t *testing.T) {
 			want:       "https://console.aws.amazon.com/codesuite/codecommit/repositories/repo/browse/refs/heads/main/--/main.go",
 		},
 
+		// Detached HEAD: the tree at the checked-out commit, not the default branch
+		{
+			name: "detached/github file",
+			ctx:  repoContext{baseURL: "https://github.com/user/repo", commit: "abc1234", relPath: "main.go"},
+			want: "https://github.com/user/repo/tree/abc1234/main.go",
+		},
+		{
+			name: "detached/gitea",
+			ctx:  repoContext{baseURL: "https://gitea.example.com/user/repo", commit: "abc1234"},
+			want: "https://gitea.example.com/user/repo/src/commit/abc1234",
+		},
+		{
+			name: "detached/azure file",
+			ctx:  repoContext{baseURL: "https://dev.azure.com/org/proj/_git/repo", commit: "abc1234", relPath: "main.go"},
+			want: "https://dev.azure.com/org/proj/_git/repo?version=GCabc1234&path=/main.go",
+		},
+		{
+			name: "detached/codecommit root",
+			ctx:  repoContext{baseURL: "https://console.aws.amazon.com/codesuite/codecommit/repositories/repo", commit: "abc1234"},
+			want: "https://console.aws.amazon.com/codesuite/codecommit/repositories/repo/browse/abc1234/--/",
+		},
+		{
+			name:       "detached/explicit --commit wins",
+			ctx:        repoContext{baseURL: "https://github.com/user/repo", commit: "abc1234"},
+			commitHash: "def5678",
+			want:       "https://github.com/user/repo/commit/def5678",
+		},
+
 		// Default fallback
 		{
 			name: "default/root",

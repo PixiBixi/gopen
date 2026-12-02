@@ -12,7 +12,8 @@ import (
 // repoContext holds all git information needed to build a web URL.
 type repoContext struct {
 	baseURL string // HTTPS URL of the remote
-	branch  string
+	branch  string // empty when HEAD is detached
+	commit  string // the commit a detached HEAD sits on; empty on a branch
 	relPath string // relative path from repo root; empty = repo root
 }
 
@@ -93,6 +94,13 @@ func repoContextViaGit(targetPath, remoteName string) (repoContext, error) {
 	if err != nil {
 		return repoContext{}, err
 	}
+	var commit string
+	if branch == detachedHEAD {
+		if commit, err = getHeadCommit(dir); err != nil {
+			return repoContext{}, err
+		}
+		branch = ""
+	}
 
 	repoRoot, err := getRepoRoot(dir)
 	if err != nil {
@@ -107,8 +115,21 @@ func repoContextViaGit(targetPath, remoteName string) (repoContext, error) {
 	return repoContext{
 		baseURL: convertToHTTPS(remoteURL),
 		branch:  branch,
+		commit:  commit,
 		relPath: relPath,
 	}, nil
+}
+
+// getHeadCommit returns the commit a detached HEAD sits on: the branch-less
+// "HEAD" would open the forge's default branch instead of the checkout.
+func getHeadCommit(dir string) (string, error) {
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = dir
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve HEAD: %w", err)
+	}
+	return strings.TrimSpace(string(output)), nil
 }
 
 func isGitRepo(dir string) bool {
