@@ -337,3 +337,12 @@ func TestGetRepoContext(t *testing.T) {
 		}
 	})
 }
+
+// A fallback failure must say why: the bare exit status is all the user saw.
+func TestGitOutputCarriesStderr(t *testing.T) {
+	root := newTmpGitRepo(t)
+	_, err := gitOutput(root, "remote", "get-url", "nope")
+	if err == nil || !strings.Contains(err.Error(), "No such remote") {
+		t.Errorf("gitOutput() error = %v, want git's own message", err)
+	}
+}

@@ -128,13 +128,11 @@ func repoContextViaGit(targetPath, remoteName string) (repoContext, error) {
 // getHeadCommit returns the commit a detached HEAD sits on: the branch-less
 // "HEAD" would open the forge's default branch instead of the checkout.
 func getHeadCommit(dir string) (string, error) {
-	cmd := exec.Command("git", "rev-parse", "HEAD")
-	cmd.Dir = dir
-	output, err := cmd.Output()
+	output, err := gitOutput(dir, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("failed to resolve HEAD: %w", err)
 	}
-	return strings.TrimSpace(string(output)), nil
+	return output, nil
 }
 
 func isGitRepo(dir string) bool {
@@ -144,26 +142,22 @@ func isGitRepo(dir string) bool {
 }
 
 func getGitRemoteURL(remoteName, dir string) (string, error) {
-	cmd := exec.Command("git", "remote", "get-url", remoteName)
-	cmd.Dir = dir
-	output, err := cmd.Output()
+	output, err := gitOutput(dir, "remote", "get-url", remoteName)
 	if err != nil {
 		return "", fmt.Errorf("failed to get remote URL for '%s': %w", remoteName, err)
 	}
-	return strings.TrimSpace(string(output)), nil
+	return output, nil
 }
 
 // getCurrentBranch asks for HEAD's full ref name. --abbrev-ref is not enough:
 // it prints "heads/x" when a tag or a remote-tracking ref shares the branch's
 // name, which no forge can resolve and which the fast path never produces.
 func getCurrentBranch(dir string) (string, error) {
-	cmd := exec.Command("git", "rev-parse", "--symbolic-full-name", "HEAD")
-	cmd.Dir = dir
-	output, err := cmd.Output()
+	ref, err := gitOutput(dir, "rev-parse", "--symbolic-full-name", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("failed to get current branch: %w", err)
 	}
-	ref := strings.TrimSpace(string(output))
+
 	if ref == detachedHEAD {
 		return detachedHEAD, nil
 	}
@@ -175,11 +169,27 @@ func getCurrentBranch(dir string) (string, error) {
 }
 
 func getRepoRoot(dir string) (string, error) {
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
+	output, err := gitOutput(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("failed to get repo root: %w", err)
+	}
+	return output, nil
+}
+
+// gitOutput runs git in dir and returns its trimmed stdout. A failure carries
+// the first line of git's stderr: "exit status 128" alone says nothing.
+func gitOutput(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	output, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("failed to get repo root: %w", err)
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			msg, _, _ := strings.Cut(strings.TrimSpace(string(exitErr.Stderr)), "\n")
+			if msg != "" {
+				return "", fmt.Errorf("%w: %s", err, msg)
+			}
+		}
+		return "", err
 	}
 	return strings.TrimSpace(string(output)), nil
 }
