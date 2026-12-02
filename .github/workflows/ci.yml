@@ -88,5 +88,7 @@ jobs:
         run: go build -v -o gopen${{ matrix.os == 'windows-2025' && '.exe' || '' }} .
 
       - name: Test binary
-        if: matrix.os != 'windows-2025'
-        run: ./gopen --help || true
+        shell: bash
+        run: |
+          ./gopen${{ matrix.os == 'windows-2025' && '.exe' || '' }} --version
+          ./gopen${{ matrix.os == 'windows-2025' && '.exe' || '' }} --help > /dev/null
