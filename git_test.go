@@ -148,7 +148,7 @@ func newTmpGitRepo(t *testing.T) string {
 }
 
 // newTmpGitRepoIn is newTmpGitRepo at a caller-chosen location, for fixtures
-// that need the repository to sit under a particular directory — an includeIf
+// that need the repository to sit under a particular directory: an includeIf
 // gitdir: pattern rooted at ~, for instance.
 func newTmpGitRepoIn(t *testing.T, dir string) string {
 	t.Helper()
@@ -249,7 +249,7 @@ func TestGetGitRemoteURL_Error(t *testing.T) {
 
 // --- getRepoContext ---
 
-// realPath resolves symlinks — needed on macOS where t.TempDir() returns
+// realPath resolves symlinks: needed on macOS where t.TempDir() returns
 // a /var/folders path that git resolves to /private/var/folders.
 func realPath(t *testing.T, p string) string {
 	t.Helper()

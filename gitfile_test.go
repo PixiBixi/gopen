@@ -169,7 +169,7 @@ func TestParseGitConfig_Malformed(t *testing.T) {
 		{"quote after a valueless key", "[foo]\n\tsomething \"x\"\n"},
 		{"line starting with an equals sign", "[foo]\n\t= 1\n"},
 
-		// A bare key is legal git syntax — it records a NULL value — but git
+		// A bare key is legal git syntax, it records a NULL value, but git
 		// dies with "missing value for '<key>'" as soon as anything reads it as
 		// a string, and `git remote get-url` reads *every* remote.*.url that
 		// way. Refusing the file is far less surface than tracking which keys
@@ -200,7 +200,7 @@ func TestFirstConfigValue(t *testing.T) {
 			t.Fatal("expected the key to be found")
 		}
 		if got != "first" {
-			t.Errorf("got %q, want %q — git remote get-url returns the first URL", got, "first")
+			t.Errorf("got %q, want %q: git remote get-url returns the first URL", got, "first")
 		}
 	})
 
@@ -813,7 +813,7 @@ func TestDiscoverGitDir_RefusesWhatItCannotReproduce(t *testing.T) {
 
 	// This pins the pairing that makes the gitDir != commonDir shortcut in
 	// checkRepoConfig safe. The shortcut rests on git ignoring the shared
-	// core.bare / core.worktree inside a linked worktree — which is only true
+	// core.bare / core.worktree inside a linked worktree: which is only true
 	// while extensions.worktreeConfig is off. Verified against git 2.54.
 	t.Run("shared core.worktree in a linked worktree depends on worktreeConfig", func(t *testing.T) {
 		build := func(t *testing.T, extensionOn bool) (wt, elsewhere string) {
@@ -1541,7 +1541,7 @@ func TestGetRepoContext_FallsBackToGit(t *testing.T) {
 		t.Fatalf("getRepoContext() error = %v", err)
 	}
 	if got.baseURL != rewritten {
-		t.Errorf("baseURL = %q, want %q — the dispatcher must return git's answer, not the raw config",
+		t.Errorf("baseURL = %q, want %q: the dispatcher must return git's answer, not the raw config",
 			got.baseURL, rewritten)
 	}
 }
@@ -1552,7 +1552,7 @@ func TestGetRepoContext_FallsBackToGit(t *testing.T) {
 // independent of gopen's own code: filepath.EvalSymlinks computed in the test
 // on the containing directory only, joined with the unresolved
 // filepath.Base of the original path. It must not compare the fast path
-// against the git fallback — both call resolveTarget, so a symmetric bug in
+// against the git fallback: both call resolveTarget, so a symmetric bug in
 // it would pass either way. See the case "symlinked file whose destination is
 // elsewhere" and "symlink into a different directory tree": a regression that
 // resolves the whole targetPath (instead of only its containing directory)
@@ -1596,7 +1596,7 @@ func TestResolveTarget(t *testing.T) {
 		}
 		want := realPath(t, sub)
 		if gotDir != want || gotTarget != want {
-			t.Errorf("dir, target = %q, %q, want %q, %q — a directory target must resolve to itself in both return values",
+			t.Errorf("dir, target = %q, %q, want %q, %q: a directory target must resolve to itself in both return values",
 				gotDir, gotTarget, want, want)
 		}
 	})
@@ -1619,7 +1619,7 @@ func TestResolveTarget(t *testing.T) {
 		wantDir := realPath(t, real)
 		wantTarget := filepath.Join(wantDir, "file.txt")
 		if gotDir != wantDir {
-			t.Errorf("dir = %q, want %q — a symlinked parent directory (the macOS /var shape) must resolve", gotDir, wantDir)
+			t.Errorf("dir = %q, want %q: a symlinked parent directory (the macOS /var shape) must resolve", gotDir, wantDir)
 		}
 		if gotTarget != wantTarget {
 			t.Errorf("target = %q, want %q", gotTarget, wantTarget)
@@ -1647,7 +1647,7 @@ func TestResolveTarget(t *testing.T) {
 			t.Errorf("dir = %q, want %q", gotDir, wantDir)
 		}
 		if gotTarget != wantTarget {
-			t.Errorf("target = %q, want %q — the basename must stay the link's own name (mylink.txt), not the destination's (actual.txt)",
+			t.Errorf("target = %q, want %q: the basename must stay the link's own name (mylink.txt), not the destination's (actual.txt)",
 				gotTarget, wantTarget)
 		}
 	})
@@ -1671,7 +1671,7 @@ func TestResolveTarget(t *testing.T) {
 		wantDir := realPath(t, root1)
 		wantTarget := filepath.Join(wantDir, "pointer.txt")
 		if gotDir != wantDir {
-			t.Errorf("dir = %q, want %q — must stay in the link's own tree (root1), not jump into the target's (root2)",
+			t.Errorf("dir = %q, want %q: must stay in the link's own tree (root1), not jump into the target's (root2)",
 				gotDir, wantDir)
 		}
 		if gotTarget != wantTarget {
@@ -1697,7 +1697,7 @@ func TestResolveTarget(t *testing.T) {
 			t.Errorf("dir = %q, want %q", gotDir, want)
 		}
 		if gotTarget != want {
-			t.Errorf("target = %q, want %q — a symlinked directory target must resolve to its destination", gotTarget, want)
+			t.Errorf("target = %q, want %q: a symlinked directory target must resolve to its destination", gotTarget, want)
 		}
 	})
 
@@ -1930,7 +1930,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		{
 			// The target *itself* is the symlink. git resolves the directory it
 			// runs in, never the pathspec, so both paths must report the link's
-			// own location — b/link.txt, not a/f.txt.
+			// own location: b/link.txt, not a/f.txt.
 			name:   "target is a symlinked file",
 			remote: "origin",
 			build: func(t *testing.T) string {
@@ -1986,7 +1986,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		{
 			// And the sharp end of it: the link leaves the repository, so the
 			// answer is the *other* repository's remote. Discovering from the
-			// unresolved path would hand back this repository's URL instead —
+			// unresolved path would hand back this repository's URL instead:
 			// a plausible URL for the wrong repository.
 			name:   "target is a symlinked directory in another repository",
 			remote: "origin",
@@ -2053,7 +2053,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		//
 		// These pin the whole point of resolving includes instead of refusing
 		// on sight. Each fixture pairs a global config that includes something
-		// with a repository, and asserts the fast path lands where git lands —
+		// with a repository, and asserts the fast path lands where git lands:
 		// whether that means answering, or refusing and letting git answer.
 		{
 			name:   "plain include of a harmless file",
@@ -2301,7 +2301,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		},
 		{
 			// A wildcard is outside the subset gitDirMayMatch reproduces, so it
-			// answers "maybe" and the file is judged on its contents — which
+			// answers "maybe" and the file is judged on its contents: which
 			// here really do rewrite the URL, and git agrees.
 			name:       "includeIf gitdir with a wildcard that matches",
 			remote:     "origin",
@@ -2473,7 +2473,7 @@ func TestDifferential_ErrorCases(t *testing.T) {
 			// `git rev-parse --abbrev-ref HEAD` exits 128 and rev-parse is what
 			// the subprocess path runs. The fast path used to answer "main"
 			// here, which was both a silent divergence and a URL no forge would
-			// serve, so it now refuses too — the behaviour gopen had before the
+			// serve, so it now refuses too: the behaviour gopen had before the
 			// fast path existed.
 			name:   "unborn branch, before the first commit",
 			remote: "origin",
@@ -2502,7 +2502,7 @@ func TestDifferential_ErrorCases(t *testing.T) {
 			// A bare `url` line: git records a NULL value and dies with
 			// "missing value for 'remote.x.url'" on any remote lookup, origin's
 			// included. Answering with origin's perfectly good URL would still
-			// be a divergence — git refuses to run at all.
+			// be a divergence: git refuses to run at all.
 			name:   "valueless remote url key elsewhere in the config",
 			remote: "origin",
 			build: func(t *testing.T) string {

@@ -10,7 +10,7 @@ import (
 func TestVersionFlag(t *testing.T) {
 	gopen, err := exec.LookPath("./gopen")
 	if err != nil {
-		t.Skip("gopen binary not built — run `go build -o gopen .` first")
+		t.Skip("gopen binary not built: run `go build -o gopen .` first")
 	}
 	out, err := exec.Command(gopen, "--version").Output()
 	if err != nil {

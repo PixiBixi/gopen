@@ -17,7 +17,7 @@ func TestConvertToHTTPS(t *testing.T) {
 		{"ssh://git@github.com/user/repo.git", "https://github.com/user/repo"},
 		// git:// scheme
 		{"git://github.com/user/repo.git", "https://github.com/user/repo"},
-		// Already HTTPS — passthrough
+		// Already HTTPS: passthrough
 		{"https://github.com/user/repo", "https://github.com/user/repo"},
 		// HTTPS with .git suffix stripped
 		{"https://github.com/user/repo.git", "https://github.com/user/repo"},

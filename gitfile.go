@@ -100,7 +100,7 @@ func parseSectionHeader(line string) (string, error) {
 		return "", errors.New("empty section name")
 	}
 
-	// Quoted subsection: [section "SubSection"] — case is preserved.
+	// Quoted subsection: [section "SubSection"]: case is preserved.
 	if i := strings.IndexByte(inner, '"'); i >= 0 {
 		if !strings.HasSuffix(inner, `"`) || i == len(inner)-1 {
 			return "", errors.New("unterminated subsection name")
@@ -113,7 +113,7 @@ func parseSectionHeader(line string) (string, error) {
 		return name + "." + sub, nil
 	}
 
-	// Dotted short form: [branch.Main] — the subsection is lowercased.
+	// Dotted short form: [branch.Main]: the subsection is lowercased.
 	return strings.ToLower(inner), nil
 }
 
@@ -133,7 +133,7 @@ func unescapeSubsection(s string) string {
 // parseKeyValue splits "name = value" into its parts, mirroring git's
 // get_value(): the name is a run of key characters, optional blanks may follow,
 // and then the line must either end or continue with '='. Anything else is a
-// fatal "bad config line" in git — `bad_key = 1` and `key # comment` both are —
+// fatal "bad config line" in git (`bad_key = 1` and `key # comment` both are),
 // so it is an error here too rather than a value git would never report.
 //
 // The returned entry carries only the unqualified name; the caller prefixes the
@@ -141,7 +141,7 @@ func unescapeSubsection(s string) string {
 //
 // A bare name with no '=' is refused, even though git parses it happily as a
 // NULL value. git records no *string* for such a key, so it dies with "missing
-// value for '<key>'" the moment any consumer wants one — and it is git's own
+// value for '<key>'" the moment any consumer wants one, and it is git's own
 // remote code that wants one, for every remote in scope, not just the one being
 // asked about: a stray `[remote "x"]\n url` makes `git remote get-url origin`
 // exit 128. Modelling which of git's callbacks demand a string is far more
@@ -285,7 +285,7 @@ func branchFromHEAD(gitDir string) (string, error) {
 	path := filepath.Join(gitDir, "HEAD")
 
 	// core.preferSymlinkRefs makes HEAD a symlink to the loose ref file, and
-	// os.ReadFile would follow it and return that file's contents — 40 hex
+	// os.ReadFile would follow it and return that file's contents: 40 hex
 	// characters, which reads as a detached HEAD and reports the branch as
 	// "HEAD" where git reports the real name. validateHeadRef deliberately
 	// accepts this layout, so the refusal has to happen here.
@@ -334,7 +334,7 @@ func branchFromHEAD(gitDir string) (string, error) {
 // refs/heads/. It mirrors check_refname_format(): no empty path component, no
 // component starting with '.' or ending in ".lock", no "..", no "@{", no
 // trailing '.' or '/', and none of the characters git reserves for revision
-// syntax — ASCII control characters and space, DEL, and ~ ^ : ? * [ \.
+// syntax: ASCII control characters and space, DEL, and ~ ^ : ? * [ \.
 //
 // The whole grammar is checked, not just the control characters, because
 // failing this test is how the caller learns the HEAD content isn't fully
@@ -385,7 +385,7 @@ func isHexSHA(s string) bool {
 // fast path is worth, so their mere presence disqualifies it: the caller falls
 // back to the git binary, which applies them correctly.
 //
-// GIT_PREFIX is deliberately absent — git sets it for `!alias` commands (which
+// GIT_PREFIX is deliberately absent: git sets it for `!alias` commands (which
 // is how gopen is usually invoked) and it does not affect discovery.
 var gitDiscoveryEnvVars = []string{
 	"GIT_DIR",
@@ -409,9 +409,9 @@ func gitDiscoveryEnvOverride() string {
 }
 
 // safeRepoExtensions lists the extensions.* keys that cannot change how the
-// branch, the remote URL or the work tree are resolved. Anything else — most
+// branch, the remote URL or the work tree are resolved. Anything else (most
 // importantly extensions.refstorage=reftable, where .git/HEAD is the decoy
-// "ref: refs/heads/.invalid" — has to be refused. extensions.worktreeConfig is
+// "ref: refs/heads/.invalid") has to be refused. extensions.worktreeConfig is
 // handled separately, by reading the per-worktree config it enables.
 var safeRepoExtensions = map[string]bool{
 	"objectformat":       true, // sha1 or sha256; both are plain hex in HEAD
@@ -501,7 +501,7 @@ func discoverRepoLayout(start string) (repoLayout, error) {
 // tree, which is git's third test at every level of the walk.
 //
 // The HEAD pre-check keeps the cost to one Lstat for the overwhelmingly common
-// case of an ordinary parent directory, and — more importantly — keeps a stray
+// case of an ordinary parent directory, and, more importantly, keeps a stray
 // file named "commondir" somewhere up the tree from aborting the whole walk.
 func isGitDirItself(dir string) bool {
 	if _, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil {
@@ -620,7 +620,7 @@ func checkGitDirLayout(gitDir, commonDir string) error {
 
 // validateHeadRef mirrors git's validate_headref(): HEAD must be a symlink into
 // refs/, a "ref:" pointing into refs/, or a raw object id. It only decides
-// whether the directory is a repository at all — branchFromHEAD is the stricter
+// whether the directory is a repository at all: branchFromHEAD is the stricter
 // gate on the value actually returned to the caller.
 func validateHeadRef(path string) error {
 	info, err := os.Lstat(path)
@@ -823,8 +823,8 @@ func needsGitFallback(gitDir, commonDir, remoteName, remoteURL string) bool {
 	if gitDiscoveryEnvOverride() != "" {
 		return true
 	}
-	// Both of git's environment config channels inject settings — including
-	// url.*.insteadOf — that no file scan can see. GIT_CONFIG_COUNT/KEY/VALUE
+	// Both of git's environment config channels inject settings (including
+	// url.*.insteadOf) that no file scan can see. GIT_CONFIG_COUNT/KEY/VALUE
 	// is the documented one; GIT_CONFIG_PARAMETERS is what `git -c ...` exports
 	// to its subprocesses, which is exactly how gopen runs when invoked as the
 	// documented git alias.
@@ -984,8 +984,8 @@ type configScanner struct {
 // scanFile reports whether path, or anything it includes, forces the fallback.
 //
 // own marks the repository's own config files. Those the fast path reads and
-// vets itself, so only a URL rewrite disqualifies them. Every other file —
-// system, global, and anything included from anywhere — is judged more strictly
+// vets itself, so only a URL rewrite disqualifies them. Every other file
+// (system, global, and anything included from anywhere) is judged more strictly
 // because its contents are never merged in.
 func (s *configScanner) scanFile(path string, own bool, depth int) bool {
 	s.filesRead++
@@ -1321,7 +1321,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 // Both come back symlink-resolved because that is what git does: it chdirs into
 // the directory it was pointed at and calls getcwd(), which always reports the
 // physical path. Leaving the directory unresolved would discover the repository
-// holding a symlink rather than the one holding its destination — a plausible
+// holding a symlink rather than the one holding its destination: a plausible
 // URL for the wrong repository entirely.
 //
 // The final component is resolved only when it *is* the directory. A symlinked

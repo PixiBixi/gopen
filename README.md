@@ -223,13 +223,13 @@ git open -r upstream
 ## Shell completion
 
 ```bash
-# zsh — add to ~/.zshrc
+# zsh: add to ~/.zshrc
 eval "$(gopen --completion=zsh)"
 
-# bash — add to ~/.bashrc
+# bash: add to ~/.bashrc
 eval "$(gopen --completion=bash)"
 
-# fish — add to ~/.config/fish/config.fish
+# fish: add to ~/.config/fish/config.fish
 gopen --completion=fish | source
 ```
 
@@ -269,7 +269,7 @@ Two known gaps are documented in the source and fall outside that guarantee: the
 
 - Git installed and in PATH
 - Go 1.27+ (for building from source)
-- **macOS**: 13 Ventura or later — Go 1.27 dropped support for earlier releases
+- **macOS**: 13 Ventura or later: Go 1.27 dropped support for earlier releases
 - **Linux clipboard feature**: `wl-copy` (Wayland), `xclip`, or `xsel`
 
 ## Development
@@ -292,7 +292,7 @@ staticcheck ./...
 
 Releases are cut automatically from [Conventional Commits](https://www.conventionalcommits.org/):
 
-1. Push (or merge) commits to `main` — `feat:` bumps the minor, `fix:` the patch,
+1. Push (or merge) commits to `main`: `feat:` bumps the minor, `fix:` the patch,
    a breaking change the minor while the project is still `0.x`. Every other type
    (`chore:`, `docs:`, `ci:`, `perf:`, `refactor:`, `test:`) releases nothing, so
    mark a change with `fix:` if it needs to ship on its own

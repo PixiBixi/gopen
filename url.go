@@ -45,7 +45,7 @@ func escapeURLSegment(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
-// Line anchor helpers — return a fragment or query suffix for line highlighting.
+// Line anchor helpers: return a fragment or query suffix for line highlighting.
 
 func anchorLN(start, end string) string { // GitHub, Gitea, default: #L42 or #L42-L50
 	if start == "" {
