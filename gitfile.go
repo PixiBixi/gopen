@@ -58,7 +58,7 @@ func parseGitConfig(r io.Reader) ([]configEntry, error) {
 		// The lines are joined verbatim. git's parse_value only trims *trailing*
 		// whitespace of the finished value, so leading whitespace on a
 		// continuation line is part of the value and must be preserved.
-		for trailingBackslashes(line)%2 == 1 {
+		for continuesOnNextLine(line) {
 			if !sc.Scan() {
 				return nil, fmt.Errorf("line %d: dangling line continuation", lineNo)
 			}
@@ -79,14 +79,26 @@ func parseGitConfig(r io.Reader) ([]configEntry, error) {
 	return entries, nil
 }
 
-// trailingBackslashes counts the backslash run at the end of s. Its parity is
-// what decides a line continuation: an odd run ends in an unescaped backslash.
-func trailingBackslashes(s string) int {
-	n := 0
-	for n < len(s) && s[len(s)-1-n] == '\\' {
-		n++
+// continuesOnNextLine reports whether line ends in an unescaped backslash that
+// git reads as a line continuation. Like git's parse_value, it stops at an
+// unquoted '#' or ';': a backslash inside a comment is ignored, so counting the
+// trailing backslash run alone would swallow the next line, header included.
+func continuesOnNextLine(line string) bool {
+	inQuote := false
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\':
+			if i == len(line)-1 {
+				return true
+			}
+			i++ // the escaped character
+		case c == '"':
+			inQuote = !inQuote
+		case (c == '#' || c == ';') && !inQuote:
+			return false
+		}
 	}
-	return n
+	return false
 }
 
 // parseSectionHeader turns "[remote \"origin\"]" or "[branch.Main]" into the
@@ -229,13 +241,21 @@ func parseValue(s string) (string, error) {
 // firstConfigValue returns the first value for key in file order. This matches
 // `git remote get-url`, which returns a remote's first url, and deliberately
 // differs from `git config --get`, which returns the last.
+//
+// An empty value clears the values before it, as git's remote config does
+// (`url =` resets the list), so the first value counts from the last empty one.
 func firstConfigValue(entries []configEntry, key string) (string, bool) {
+	value, found := "", false
 	for _, e := range entries {
-		if e.key == key {
-			return e.value, true
+		switch {
+		case e.key != key:
+		case e.value == "":
+			value, found = "", false
+		case !found:
+			value, found = e.value, true
 		}
 	}
-	return "", false
+	return value, found
 }
 
 const (

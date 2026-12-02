@@ -36,6 +36,19 @@ func TestParseGitConfig(t *testing.T) {
 			want:  []configEntry{{key: "core.bare", value: "true"}},
 		},
 		{
+			name:  "a backslash inside a comment is not a line continuation",
+			input: "[remote \"origin\"]\n\turl = https://a # note \\\n[url \"https://b/\"]\n\tinsteadOf = https://a\n",
+			want: []configEntry{
+				{key: "remote.origin.url", value: "https://a"},
+				{key: "url.https://b/.insteadof", value: "https://a"},
+			},
+		},
+		{
+			name:  "a quoted comment character does not stop a continuation",
+			input: "[x]\n\tk = \"a # \\\n\tb\"\n",
+			want:  []configEntry{{key: "x.k", value: "a # \tb"}},
+		},
+		{
 			name:  "hash and semicolon comments are ignored",
 			input: "# lead\n[core]\n; mid\n\tbare = false # trail\n",
 			want:  []configEntry{{key: "core.bare", value: "false"}},
@@ -207,6 +220,21 @@ func TestFirstConfigValue(t *testing.T) {
 	t.Run("reports a missing key", func(t *testing.T) {
 		if _, ok := firstConfigValue(entries, "remote.upstream.url"); ok {
 			t.Error("expected the key to be absent")
+		}
+	})
+
+	t.Run("an empty value resets the list, as git does for remote urls", func(t *testing.T) {
+		reset := []configEntry{
+			{key: "remote.origin.url", value: "a"},
+			{key: "remote.origin.url", value: ""},
+			{key: "remote.origin.url", value: "b"},
+			{key: "remote.origin.url", value: "c"},
+		}
+		if got, ok := firstConfigValue(reset, "remote.origin.url"); !ok || got != "b" {
+			t.Errorf("got (%q, %v), want (%q, true)", got, ok, "b")
+		}
+		if _, ok := firstConfigValue(reset[:2], "remote.origin.url"); ok {
+			t.Error("a trailing empty value must leave no url")
 		}
 	})
 }
@@ -2357,6 +2385,32 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 					return "[includeIf \"onbranch:main\"]\n\tpath = ~/onbranch\n"
 				})
 				runGit(t, root, "checkout", "-q", "-b", "main")
+				return root
+			},
+		},
+		{
+			// git's remote config treats `url =` as "forget the urls so far".
+			name:       "an empty url resets the remote's url list",
+			remote:     "origin",
+			wantGitURL: "https://github.com/example/b",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				appendFile(t, filepath.Join(root, ".git", "config"),
+					"[remote \"origin\"]\n\turl = https://github.com/example/a.git\n\turl =\n\turl = https://github.com/example/b.git\n")
+				return root
+			},
+		},
+		{
+			// A backslash in a comment is not a continuation: reading it as one
+			// swallowed the next header and hid this insteadOf from the scan.
+			name:       "a backslash ending a comment does not hide the next section",
+			remote:     "origin",
+			fallsBack:  true,
+			wantGitURL: "https://mirror.example/example/repo",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				appendFile(t, filepath.Join(root, ".git", "config"),
+					"[remote \"origin\"]\n\turl = https://github.com/example/repo.git # note \\\n[url \"https://mirror.example/\"]\n\tinsteadOf = https://github.com/\n")
 				return root
 			},
 		},
