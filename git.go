@@ -127,14 +127,25 @@ func getGitRemoteURL(remoteName, dir string) (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
+// getCurrentBranch asks for HEAD's full ref name. --abbrev-ref is not enough:
+// it prints "heads/x" when a tag or a remote-tracking ref shares the branch's
+// name, which no forge can resolve and which the fast path never produces.
 func getCurrentBranch(dir string) (string, error) {
-	cmd := exec.Command("git", "rev-parse", "--abbrev-ref", "HEAD")
+	cmd := exec.Command("git", "rev-parse", "--symbolic-full-name", "HEAD")
 	cmd.Dir = dir
 	output, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("failed to get current branch: %w", err)
 	}
-	return strings.TrimSpace(string(output)), nil
+	ref := strings.TrimSpace(string(output))
+	if ref == detachedHEAD {
+		return detachedHEAD, nil
+	}
+	branch, ok := strings.CutPrefix(ref, headRefPrefix)
+	if !ok {
+		return "", fmt.Errorf("HEAD points at %q, which is not a branch", ref)
+	}
+	return branch, nil
 }
 
 func getRepoRoot(dir string) (string, error) {

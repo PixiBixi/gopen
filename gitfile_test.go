@@ -2389,6 +2389,29 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 			},
 		},
 		{
+			// --abbrev-ref prints "heads/dup" here, a ref no forge resolves.
+			name:   "a tag with the branch's name",
+			remote: "origin",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				runGit(t, root, "remote", "add", "origin", "https://github.com/example/repo.git")
+				runGit(t, root, "checkout", "-q", "-b", "dup")
+				runGit(t, root, "tag", "dup")
+				return root
+			},
+		},
+		{
+			name:   "a local branch named like a remote-tracking ref",
+			remote: "origin",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				runGit(t, root, "remote", "add", "origin", "https://github.com/example/repo.git")
+				runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+				runGit(t, root, "checkout", "-q", "-b", "origin/main")
+				return root
+			},
+		},
+		{
 			// git's remote config treats `url =` as "forget the urls so far".
 			name:       "an empty url resets the remote's url list",
 			remote:     "origin",
