@@ -112,8 +112,13 @@ func repoContextViaGit(targetPath, remoteName string) (repoContext, error) {
 		return repoContext{}, err
 	}
 
+	baseURL, err := remoteWebURL(remoteURL)
+	if err != nil {
+		return repoContext{}, err
+	}
+
 	return repoContext{
-		baseURL: convertToHTTPS(remoteURL),
+		baseURL: baseURL,
 		branch:  branch,
 		commit:  commit,
 		relPath: relPath,
