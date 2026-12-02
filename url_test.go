@@ -38,6 +38,12 @@ func TestRemoteWebURL(t *testing.T) {
 		{"https://git-codecommit.eu-west-1.amazonaws.com/v1/repos/demo", "https://eu-west-1.console.aws.amazon.com/codesuite/codecommit/repositories/demo"},
 		{"ssh://git-codecommit.us-east-1.amazonaws.com/v1/repos/demo", "https://us-east-1.console.aws.amazon.com/codesuite/codecommit/repositories/demo"},
 		{"codecommit::eu-west-3://profile@demo", "https://eu-west-3.console.aws.amazon.com/codesuite/codecommit/repositories/demo"},
+		// IPv6 hosts keep their brackets, the SSH port still goes
+		{"ssh://git@[2001:db8::1]:2222/acme/demo.git", "https://[2001:db8::1]/acme/demo"},
+		{"git@[2001:db8::1]:acme/demo.git", "https://[2001:db8::1]/acme/demo"},
+		{"[2001:db8::1]:acme/demo.git", "https://[2001:db8::1]/acme/demo"},
+		{"[git.example:2222]:acme/demo.git", "https://git.example/acme/demo"},
+		{"https://[2001:db8::1]:8443/acme/demo.git", "https://[2001:db8::1]:8443/acme/demo"},
 	}
 
 	for _, tt := range tests {
