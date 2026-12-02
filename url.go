@@ -48,8 +48,8 @@ func escapeURLPath(p string) string {
 
 // escapeURLSegment percent-encodes one component. url.PathEscape is NOT enough:
 // it leaves the sub-delimiters &, $ and = raw, and a raw & from a git-legal
-// branch name both truncates the URL and separates commands in
-// `cmd /c start <url>` on Windows. Do NOT swap this back to PathEscape.
+// branch name splits the Azure DevOps query (?version=GB<ref>&path=...). Do
+// NOT swap this back to PathEscape.
 func escapeURLSegment(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }

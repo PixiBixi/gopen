@@ -15,7 +15,7 @@ func TestBuildOpenCmd(t *testing.T) {
 	}{
 		{"darwin", false, "open"},
 		{"linux", false, "xdg-open"},
-		{"windows", false, "cmd"},
+		{"windows", false, "rundll32"},
 		{"plan9", true, ""},
 	}
 
