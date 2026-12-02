@@ -58,7 +58,7 @@ func parseGitConfig(r io.Reader) ([]configEntry, error) {
 		// The lines are joined verbatim. git's parse_value only trims *trailing*
 		// whitespace of the finished value, so leading whitespace on a
 		// continuation line is part of the value and must be preserved.
-		for trailingBackslashes(line)%2 == 1 {
+		for continuesOnNextLine(line) {
 			if !sc.Scan() {
 				return nil, fmt.Errorf("line %d: dangling line continuation", lineNo)
 			}
@@ -79,14 +79,26 @@ func parseGitConfig(r io.Reader) ([]configEntry, error) {
 	return entries, nil
 }
 
-// trailingBackslashes counts the backslash run at the end of s. Its parity is
-// what decides a line continuation: an odd run ends in an unescaped backslash.
-func trailingBackslashes(s string) int {
-	n := 0
-	for n < len(s) && s[len(s)-1-n] == '\\' {
-		n++
+// continuesOnNextLine reports whether line ends in an unescaped backslash that
+// git reads as a line continuation. Like git's parse_value, it stops at an
+// unquoted '#' or ';': a backslash inside a comment is ignored, so counting the
+// trailing backslash run alone would swallow the next line, header included.
+func continuesOnNextLine(line string) bool {
+	inQuote := false
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case c == '\\':
+			if i == len(line)-1 {
+				return true
+			}
+			i++ // the escaped character
+		case c == '"':
+			inQuote = !inQuote
+		case (c == '#' || c == ';') && !inQuote:
+			return false
+		}
 	}
-	return n
+	return false
 }
 
 // parseSectionHeader turns "[remote \"origin\"]" or "[branch.Main]" into the
@@ -100,7 +112,7 @@ func parseSectionHeader(line string) (string, error) {
 		return "", errors.New("empty section name")
 	}
 
-	// Quoted subsection: [section "SubSection"] — case is preserved.
+	// Quoted subsection: [section "SubSection"]: case is preserved.
 	if i := strings.IndexByte(inner, '"'); i >= 0 {
 		if !strings.HasSuffix(inner, `"`) || i == len(inner)-1 {
 			return "", errors.New("unterminated subsection name")
@@ -113,7 +125,7 @@ func parseSectionHeader(line string) (string, error) {
 		return name + "." + sub, nil
 	}
 
-	// Dotted short form: [branch.Main] — the subsection is lowercased.
+	// Dotted short form: [branch.Main]: the subsection is lowercased.
 	return strings.ToLower(inner), nil
 }
 
@@ -133,7 +145,7 @@ func unescapeSubsection(s string) string {
 // parseKeyValue splits "name = value" into its parts, mirroring git's
 // get_value(): the name is a run of key characters, optional blanks may follow,
 // and then the line must either end or continue with '='. Anything else is a
-// fatal "bad config line" in git — `bad_key = 1` and `key # comment` both are —
+// fatal "bad config line" in git (`bad_key = 1` and `key # comment` both are),
 // so it is an error here too rather than a value git would never report.
 //
 // The returned entry carries only the unqualified name; the caller prefixes the
@@ -141,7 +153,7 @@ func unescapeSubsection(s string) string {
 //
 // A bare name with no '=' is refused, even though git parses it happily as a
 // NULL value. git records no *string* for such a key, so it dies with "missing
-// value for '<key>'" the moment any consumer wants one — and it is git's own
+// value for '<key>'" the moment any consumer wants one, and it is git's own
 // remote code that wants one, for every remote in scope, not just the one being
 // asked about: a stray `[remote "x"]\n url` makes `git remote get-url origin`
 // exit 128. Modelling which of git's callbacks demand a string is far more
@@ -229,20 +241,28 @@ func parseValue(s string) (string, error) {
 // firstConfigValue returns the first value for key in file order. This matches
 // `git remote get-url`, which returns a remote's first url, and deliberately
 // differs from `git config --get`, which returns the last.
+//
+// An empty value clears the values before it, as git's remote config does
+// (`url =` resets the list), so the first value counts from the last empty one.
 func firstConfigValue(entries []configEntry, key string) (string, bool) {
+	value, found := "", false
 	for _, e := range entries {
-		if e.key == key {
-			return e.value, true
+		switch {
+		case e.key != key:
+		case e.value == "":
+			value, found = "", false
+		case !found:
+			value, found = e.value, true
 		}
 	}
-	return "", false
+	return value, found
 }
 
 const (
 	headRefPrefix = "refs/heads/"
-	// detachedHEAD is what `git rev-parse --abbrev-ref HEAD` prints when HEAD
-	// is not on a branch. git rejects "HEAD" as a branch name, so it is
-	// unambiguous as a sentinel.
+	// detachedHEAD is what `git rev-parse --symbolic-full-name HEAD` prints
+	// when HEAD is not on a branch. git rejects "HEAD" as a branch name, so
+	// it is unambiguous as a sentinel.
 	detachedHEAD = "HEAD"
 )
 
@@ -278,14 +298,14 @@ func branchIsBorn(commonDir, branch string) bool {
 	return false
 }
 
-// branchFromHEAD reads gitDir/HEAD and returns the short branch name.
-// A detached HEAD yields the literal "HEAD", which is what
-// `git rev-parse --abbrev-ref HEAD` prints in that state.
-func branchFromHEAD(gitDir string) (string, error) {
+// branchFromHEAD reads gitDir/HEAD and returns the short branch name or, for a
+// detached HEAD, an empty branch and the commit it sits on, lowercased as
+// `git rev-parse HEAD` prints it.
+func branchFromHEAD(gitDir string) (branch, commit string, err error) {
 	path := filepath.Join(gitDir, "HEAD")
 
 	// core.preferSymlinkRefs makes HEAD a symlink to the loose ref file, and
-	// os.ReadFile would follow it and return that file's contents — 40 hex
+	// os.ReadFile would follow it and return that file's contents: 40 hex
 	// characters, which reads as a detached HEAD and reports the branch as
 	// "HEAD" where git reports the real name. validateHeadRef deliberately
 	// accepts this layout, so the refusal has to happen here.
@@ -294,15 +314,15 @@ func branchFromHEAD(gitDir string) (string, error) {
 	// worth the code: refuse and let the git binary answer.
 	info, err := os.Lstat(path)
 	if err != nil {
-		return "", fmt.Errorf("failed to stat HEAD: %w", err)
+		return "", "", fmt.Errorf("failed to stat HEAD: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("HEAD is a symlink (core.preferSymlinkRefs), which this cannot resolve")
+		return "", "", errors.New("HEAD is a symlink (core.preferSymlinkRefs), which this cannot resolve")
 	}
 
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("failed to read HEAD: %w", err)
+		return "", "", fmt.Errorf("failed to read HEAD: %w", err)
 	}
 	head := strings.TrimSpace(string(raw))
 
@@ -311,30 +331,30 @@ func branchFromHEAD(gitDir string) (string, error) {
 	// "ref: " prefix.
 	if ref, ok := strings.CutPrefix(head, "ref:"); ok {
 		ref = strings.TrimSpace(ref)
-		branch, ok := strings.CutPrefix(ref, headRefPrefix)
+		name, ok := strings.CutPrefix(ref, headRefPrefix)
 		// A bare prefix match isn't enough: anything trailing the ref on
 		// the same line (extra tokens, embedded whitespace) or spilling
 		// onto another line would otherwise be swallowed into what looks
 		// like a valid branch name. git itself refuses to treat such a
 		// HEAD as a ref at all, so reject it here too rather than risk
 		// silently returning a name git would never produce.
-		if !ok || !isValidBranchName(branch) {
-			return "", fmt.Errorf("HEAD points at %q, which is not a branch", ref)
+		if !ok || !isValidBranchName(name) {
+			return "", "", fmt.Errorf("HEAD points at %q, which is not a branch", ref)
 		}
-		return branch, nil
+		return name, "", nil
 	}
 
 	if isHexSHA(head) {
-		return detachedHEAD, nil
+		return "", strings.ToLower(head), nil
 	}
-	return "", fmt.Errorf("unrecognized HEAD content: %q", head)
+	return "", "", fmt.Errorf("unrecognized HEAD content: %q", head)
 }
 
 // isValidBranchName reports whether s is a name git itself would accept under
 // refs/heads/. It mirrors check_refname_format(): no empty path component, no
 // component starting with '.' or ending in ".lock", no "..", no "@{", no
 // trailing '.' or '/', and none of the characters git reserves for revision
-// syntax — ASCII control characters and space, DEL, and ~ ^ : ? * [ \.
+// syntax: ASCII control characters and space, DEL, and ~ ^ : ? * [ \.
 //
 // The whole grammar is checked, not just the control characters, because
 // failing this test is how the caller learns the HEAD content isn't fully
@@ -385,7 +405,7 @@ func isHexSHA(s string) bool {
 // fast path is worth, so their mere presence disqualifies it: the caller falls
 // back to the git binary, which applies them correctly.
 //
-// GIT_PREFIX is deliberately absent — git sets it for `!alias` commands (which
+// GIT_PREFIX is deliberately absent: git sets it for `!alias` commands (which
 // is how gopen is usually invoked) and it does not affect discovery.
 var gitDiscoveryEnvVars = []string{
 	"GIT_DIR",
@@ -409,9 +429,9 @@ func gitDiscoveryEnvOverride() string {
 }
 
 // safeRepoExtensions lists the extensions.* keys that cannot change how the
-// branch, the remote URL or the work tree are resolved. Anything else — most
+// branch, the remote URL or the work tree are resolved. Anything else (most
 // importantly extensions.refstorage=reftable, where .git/HEAD is the decoy
-// "ref: refs/heads/.invalid" — has to be refused. extensions.worktreeConfig is
+// "ref: refs/heads/.invalid") has to be refused. extensions.worktreeConfig is
 // handled separately, by reading the per-worktree config it enables.
 var safeRepoExtensions = map[string]bool{
 	"objectformat":       true, // sha1 or sha256; both are plain hex in HEAD
@@ -501,7 +521,7 @@ func discoverRepoLayout(start string) (repoLayout, error) {
 // tree, which is git's third test at every level of the walk.
 //
 // The HEAD pre-check keeps the cost to one Lstat for the overwhelmingly common
-// case of an ordinary parent directory, and — more importantly — keeps a stray
+// case of an ordinary parent directory, and, more importantly, keeps a stray
 // file named "commondir" somewhere up the tree from aborting the whole walk.
 func isGitDirItself(dir string) bool {
 	if _, err := os.Lstat(filepath.Join(dir, "HEAD")); err != nil {
@@ -620,7 +640,7 @@ func checkGitDirLayout(gitDir, commonDir string) error {
 
 // validateHeadRef mirrors git's validate_headref(): HEAD must be a symlink into
 // refs/, a "ref:" pointing into refs/, or a raw object id. It only decides
-// whether the directory is a repository at all — branchFromHEAD is the stricter
+// whether the directory is a repository at all: branchFromHEAD is the stricter
 // gate on the value actually returned to the caller.
 func validateHeadRef(path string) error {
 	info, err := os.Lstat(path)
@@ -823,8 +843,8 @@ func needsGitFallback(gitDir, commonDir, remoteName, remoteURL string) bool {
 	if gitDiscoveryEnvOverride() != "" {
 		return true
 	}
-	// Both of git's environment config channels inject settings — including
-	// url.*.insteadOf — that no file scan can see. GIT_CONFIG_COUNT/KEY/VALUE
+	// Both of git's environment config channels inject settings (including
+	// url.*.insteadOf) that no file scan can see. GIT_CONFIG_COUNT/KEY/VALUE
 	// is the documented one; GIT_CONFIG_PARAMETERS is what `git -c ...` exports
 	// to its subprocesses, which is exactly how gopen runs when invoked as the
 	// documented git alias.
@@ -984,8 +1004,8 @@ type configScanner struct {
 // scanFile reports whether path, or anything it includes, forces the fallback.
 //
 // own marks the repository's own config files. Those the fast path reads and
-// vets itself, so only a URL rewrite disqualifies them. Every other file —
-// system, global, and anything included from anywhere — is judged more strictly
+// vets itself, so only a URL rewrite disqualifies them. Every other file
+// (system, global, and anything included from anywhere) is judged more strictly
 // because its contents are never merged in.
 func (s *configScanner) scanFile(path string, own bool, depth int) bool {
 	s.filesRead++
@@ -1286,7 +1306,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 		return repoContext{}, errors.New("configuration in scope can rewrite the remote URL")
 	}
 
-	branch, err := branchFromHEAD(layout.gitDir)
+	branch, commit, err := branchFromHEAD(layout.gitDir)
 	if err != nil {
 		return repoContext{}, err
 	}
@@ -1299,7 +1319,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 	// would be a silent divergence *and* a URL for a branch no forge has yet,
 	// so refuse and let the fallback produce the same error gopen returned
 	// before the fast path existed.
-	if branch != detachedHEAD && !branchIsBorn(layout.commonDir, branch) {
+	if commit == "" && !branchIsBorn(layout.commonDir, branch) {
 		return repoContext{}, fmt.Errorf("branch %q has no commit yet", branch)
 	}
 
@@ -1308,9 +1328,15 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 		return repoContext{}, err
 	}
 
+	baseURL, err := remoteWebURL(remoteURL)
+	if err != nil {
+		return repoContext{}, err
+	}
+
 	return repoContext{
-		baseURL: convertToHTTPS(remoteURL),
+		baseURL: baseURL,
 		branch:  branch,
+		commit:  commit,
 		relPath: relPath,
 	}, nil
 }
@@ -1321,7 +1347,7 @@ func readRepoContextFromDisk(targetPath, remoteName string) (repoContext, error)
 // Both come back symlink-resolved because that is what git does: it chdirs into
 // the directory it was pointed at and calls getcwd(), which always reports the
 // physical path. Leaving the directory unresolved would discover the repository
-// holding a symlink rather than the one holding its destination — a plausible
+// holding a symlink rather than the one holding its destination: a plausible
 // URL for the wrong repository entirely.
 //
 // The final component is resolved only when it *is* the directory. A symlinked
@@ -1358,6 +1384,8 @@ func containingDir(targetPath string) (string, error) {
 }
 
 // relativeToRoot computes the repo-relative path, mapping the root itself to "".
+// The result uses forward slashes: it becomes a URL path, and escapeURLPath
+// splits on "/" only, so a Windows backslash would be percent-encoded instead.
 func relativeToRoot(root, targetPath string) (string, error) {
 	rel, err := filepath.Rel(root, targetPath)
 	if err != nil {
@@ -1366,5 +1394,5 @@ func relativeToRoot(root, targetPath string) (string, error) {
 	if rel == "." {
 		return "", nil
 	}
-	return rel, nil
+	return filepath.ToSlash(rel), nil
 }

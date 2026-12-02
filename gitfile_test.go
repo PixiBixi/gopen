@@ -36,6 +36,19 @@ func TestParseGitConfig(t *testing.T) {
 			want:  []configEntry{{key: "core.bare", value: "true"}},
 		},
 		{
+			name:  "a backslash inside a comment is not a line continuation",
+			input: "[remote \"origin\"]\n\turl = https://a # note \\\n[url \"https://b/\"]\n\tinsteadOf = https://a\n",
+			want: []configEntry{
+				{key: "remote.origin.url", value: "https://a"},
+				{key: "url.https://b/.insteadof", value: "https://a"},
+			},
+		},
+		{
+			name:  "a quoted comment character does not stop a continuation",
+			input: "[x]\n\tk = \"a # \\\n\tb\"\n",
+			want:  []configEntry{{key: "x.k", value: "a # \tb"}},
+		},
+		{
 			name:  "hash and semicolon comments are ignored",
 			input: "# lead\n[core]\n; mid\n\tbare = false # trail\n",
 			want:  []configEntry{{key: "core.bare", value: "false"}},
@@ -169,7 +182,7 @@ func TestParseGitConfig_Malformed(t *testing.T) {
 		{"quote after a valueless key", "[foo]\n\tsomething \"x\"\n"},
 		{"line starting with an equals sign", "[foo]\n\t= 1\n"},
 
-		// A bare key is legal git syntax — it records a NULL value — but git
+		// A bare key is legal git syntax, it records a NULL value, but git
 		// dies with "missing value for '<key>'" as soon as anything reads it as
 		// a string, and `git remote get-url` reads *every* remote.*.url that
 		// way. Refusing the file is far less surface than tracking which keys
@@ -200,7 +213,7 @@ func TestFirstConfigValue(t *testing.T) {
 			t.Fatal("expected the key to be found")
 		}
 		if got != "first" {
-			t.Errorf("got %q, want %q — git remote get-url returns the first URL", got, "first")
+			t.Errorf("got %q, want %q: git remote get-url returns the first URL", got, "first")
 		}
 	})
 
@@ -209,14 +222,30 @@ func TestFirstConfigValue(t *testing.T) {
 			t.Error("expected the key to be absent")
 		}
 	})
+
+	t.Run("an empty value resets the list, as git does for remote urls", func(t *testing.T) {
+		reset := []configEntry{
+			{key: "remote.origin.url", value: "a"},
+			{key: "remote.origin.url", value: ""},
+			{key: "remote.origin.url", value: "b"},
+			{key: "remote.origin.url", value: "c"},
+		}
+		if got, ok := firstConfigValue(reset, "remote.origin.url"); !ok || got != "b" {
+			t.Errorf("got (%q, %v), want (%q, true)", got, ok, "b")
+		}
+		if _, ok := firstConfigValue(reset[:2], "remote.origin.url"); ok {
+			t.Error("a trailing empty value must leave no url")
+		}
+	})
 }
 
 func TestBranchFromHEAD(t *testing.T) {
 	tests := []struct {
-		name    string
-		head    string
-		want    string
-		wantErr bool
+		name       string
+		head       string
+		want       string
+		wantCommit string
+		wantErr    bool
 	}{
 		{
 			name: "simple branch",
@@ -234,9 +263,9 @@ func TestBranchFromHEAD(t *testing.T) {
 			want: "main",
 		},
 		{
-			name: "detached HEAD returns the literal HEAD, as git does",
-			head: "9f2c1b7e4a8d3f6019b5c2e7a4d8f1b3c6e9a2d5\n",
-			want: "HEAD",
+			name:       "detached HEAD returns no branch and the lowercased commit",
+			head:       "9F2C1B7E4A8D3F6019B5C2E7A4D8F1B3C6E9A2D5\n",
+			wantCommit: "9f2c1b7e4a8d3f6019b5c2e7a4d8f1b3c6e9a2d5",
 		},
 		{
 			name:    "symref outside refs/heads is not a branch",
@@ -333,7 +362,7 @@ func TestBranchFromHEAD(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "HEAD"), []byte(tt.head), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			got, err := branchFromHEAD(dir)
+			got, commit, err := branchFromHEAD(dir)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("expected an error, got %q", got)
@@ -343,14 +372,14 @@ func TestBranchFromHEAD(t *testing.T) {
 			if err != nil {
 				t.Fatalf("branchFromHEAD() error = %v", err)
 			}
-			if got != tt.want {
-				t.Errorf("branchFromHEAD() = %q, want %q", got, tt.want)
+			if got != tt.want || commit != tt.wantCommit {
+				t.Errorf("branchFromHEAD() = (%q, %q), want (%q, %q)", got, commit, tt.want, tt.wantCommit)
 			}
 		})
 	}
 
 	t.Run("missing HEAD file errors", func(t *testing.T) {
-		if _, err := branchFromHEAD(t.TempDir()); err == nil {
+		if _, _, err := branchFromHEAD(t.TempDir()); err == nil {
 			t.Error("expected an error for a missing HEAD file")
 		}
 	})
@@ -366,7 +395,7 @@ func TestBranchFromHEAD(t *testing.T) {
 		if err := os.Symlink(filepath.Join("refs", "heads", "main"), filepath.Join(dir, "HEAD")); err != nil {
 			t.Skipf("symlinks unavailable: %v", err)
 		}
-		if got, err := branchFromHEAD(dir); err == nil {
+		if got, _, err := branchFromHEAD(dir); err == nil {
 			t.Errorf("branchFromHEAD() = %q, want an error so the caller falls back to git", got)
 		}
 	})
@@ -813,7 +842,7 @@ func TestDiscoverGitDir_RefusesWhatItCannotReproduce(t *testing.T) {
 
 	// This pins the pairing that makes the gitDir != commonDir shortcut in
 	// checkRepoConfig safe. The shortcut rests on git ignoring the shared
-	// core.bare / core.worktree inside a linked worktree — which is only true
+	// core.bare / core.worktree inside a linked worktree: which is only true
 	// while extensions.worktreeConfig is off. Verified against git 2.54.
 	t.Run("shared core.worktree in a linked worktree depends on worktreeConfig", func(t *testing.T) {
 		build := func(t *testing.T, extensionOn bool) (wt, elsewhere string) {
@@ -1541,7 +1570,7 @@ func TestGetRepoContext_FallsBackToGit(t *testing.T) {
 		t.Fatalf("getRepoContext() error = %v", err)
 	}
 	if got.baseURL != rewritten {
-		t.Errorf("baseURL = %q, want %q — the dispatcher must return git's answer, not the raw config",
+		t.Errorf("baseURL = %q, want %q: the dispatcher must return git's answer, not the raw config",
 			got.baseURL, rewritten)
 	}
 }
@@ -1552,7 +1581,7 @@ func TestGetRepoContext_FallsBackToGit(t *testing.T) {
 // independent of gopen's own code: filepath.EvalSymlinks computed in the test
 // on the containing directory only, joined with the unresolved
 // filepath.Base of the original path. It must not compare the fast path
-// against the git fallback — both call resolveTarget, so a symmetric bug in
+// against the git fallback: both call resolveTarget, so a symmetric bug in
 // it would pass either way. See the case "symlinked file whose destination is
 // elsewhere" and "symlink into a different directory tree": a regression that
 // resolves the whole targetPath (instead of only its containing directory)
@@ -1596,7 +1625,7 @@ func TestResolveTarget(t *testing.T) {
 		}
 		want := realPath(t, sub)
 		if gotDir != want || gotTarget != want {
-			t.Errorf("dir, target = %q, %q, want %q, %q — a directory target must resolve to itself in both return values",
+			t.Errorf("dir, target = %q, %q, want %q, %q: a directory target must resolve to itself in both return values",
 				gotDir, gotTarget, want, want)
 		}
 	})
@@ -1619,7 +1648,7 @@ func TestResolveTarget(t *testing.T) {
 		wantDir := realPath(t, real)
 		wantTarget := filepath.Join(wantDir, "file.txt")
 		if gotDir != wantDir {
-			t.Errorf("dir = %q, want %q — a symlinked parent directory (the macOS /var shape) must resolve", gotDir, wantDir)
+			t.Errorf("dir = %q, want %q: a symlinked parent directory (the macOS /var shape) must resolve", gotDir, wantDir)
 		}
 		if gotTarget != wantTarget {
 			t.Errorf("target = %q, want %q", gotTarget, wantTarget)
@@ -1647,7 +1676,7 @@ func TestResolveTarget(t *testing.T) {
 			t.Errorf("dir = %q, want %q", gotDir, wantDir)
 		}
 		if gotTarget != wantTarget {
-			t.Errorf("target = %q, want %q — the basename must stay the link's own name (mylink.txt), not the destination's (actual.txt)",
+			t.Errorf("target = %q, want %q: the basename must stay the link's own name (mylink.txt), not the destination's (actual.txt)",
 				gotTarget, wantTarget)
 		}
 	})
@@ -1671,7 +1700,7 @@ func TestResolveTarget(t *testing.T) {
 		wantDir := realPath(t, root1)
 		wantTarget := filepath.Join(wantDir, "pointer.txt")
 		if gotDir != wantDir {
-			t.Errorf("dir = %q, want %q — must stay in the link's own tree (root1), not jump into the target's (root2)",
+			t.Errorf("dir = %q, want %q: must stay in the link's own tree (root1), not jump into the target's (root2)",
 				gotDir, wantDir)
 		}
 		if gotTarget != wantTarget {
@@ -1697,7 +1726,7 @@ func TestResolveTarget(t *testing.T) {
 			t.Errorf("dir = %q, want %q", gotDir, want)
 		}
 		if gotTarget != want {
-			t.Errorf("target = %q, want %q — a symlinked directory target must resolve to its destination", gotTarget, want)
+			t.Errorf("target = %q, want %q: a symlinked directory target must resolve to its destination", gotTarget, want)
 		}
 	})
 
@@ -1930,7 +1959,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		{
 			// The target *itself* is the symlink. git resolves the directory it
 			// runs in, never the pathspec, so both paths must report the link's
-			// own location — b/link.txt, not a/f.txt.
+			// own location: b/link.txt, not a/f.txt.
 			name:   "target is a symlinked file",
 			remote: "origin",
 			build: func(t *testing.T) string {
@@ -1986,7 +2015,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		{
 			// And the sharp end of it: the link leaves the repository, so the
 			// answer is the *other* repository's remote. Discovering from the
-			// unresolved path would hand back this repository's URL instead —
+			// unresolved path would hand back this repository's URL instead:
 			// a plausible URL for the wrong repository.
 			name:   "target is a symlinked directory in another repository",
 			remote: "origin",
@@ -2053,7 +2082,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		//
 		// These pin the whole point of resolving includes instead of refusing
 		// on sight. Each fixture pairs a global config that includes something
-		// with a repository, and asserts the fast path lands where git lands —
+		// with a repository, and asserts the fast path lands where git lands:
 		// whether that means answering, or refusing and letting git answer.
 		{
 			name:   "plain include of a harmless file",
@@ -2301,7 +2330,7 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 		},
 		{
 			// A wildcard is outside the subset gitDirMayMatch reproduces, so it
-			// answers "maybe" and the file is judged on its contents — which
+			// answers "maybe" and the file is judged on its contents: which
 			// here really do rewrite the URL, and git agrees.
 			name:       "includeIf gitdir with a wildcard that matches",
 			remote:     "origin",
@@ -2357,6 +2386,55 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 					return "[includeIf \"onbranch:main\"]\n\tpath = ~/onbranch\n"
 				})
 				runGit(t, root, "checkout", "-q", "-b", "main")
+				return root
+			},
+		},
+		{
+			// --abbrev-ref prints "heads/dup" here, a ref no forge resolves.
+			name:   "a tag with the branch's name",
+			remote: "origin",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				runGit(t, root, "remote", "add", "origin", "https://github.com/example/repo.git")
+				runGit(t, root, "checkout", "-q", "-b", "dup")
+				runGit(t, root, "tag", "dup")
+				return root
+			},
+		},
+		{
+			name:   "a local branch named like a remote-tracking ref",
+			remote: "origin",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				runGit(t, root, "remote", "add", "origin", "https://github.com/example/repo.git")
+				runGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
+				runGit(t, root, "checkout", "-q", "-b", "origin/main")
+				return root
+			},
+		},
+		{
+			// git's remote config treats `url =` as "forget the urls so far".
+			name:       "an empty url resets the remote's url list",
+			remote:     "origin",
+			wantGitURL: "https://github.com/example/b",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				appendFile(t, filepath.Join(root, ".git", "config"),
+					"[remote \"origin\"]\n\turl = https://github.com/example/a.git\n\turl =\n\turl = https://github.com/example/b.git\n")
+				return root
+			},
+		},
+		{
+			// A backslash in a comment is not a continuation: reading it as one
+			// swallowed the next header and hid this insteadOf from the scan.
+			name:       "a backslash ending a comment does not hide the next section",
+			remote:     "origin",
+			fallsBack:  true,
+			wantGitURL: "https://mirror.example/example/repo",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				appendFile(t, filepath.Join(root, ".git", "config"),
+					"[remote \"origin\"]\n\turl = https://github.com/example/repo.git # note \\\n[url \"https://mirror.example/\"]\n\tinsteadOf = https://github.com/\n")
 				return root
 			},
 		},
@@ -2473,7 +2551,7 @@ func TestDifferential_ErrorCases(t *testing.T) {
 			// `git rev-parse --abbrev-ref HEAD` exits 128 and rev-parse is what
 			// the subprocess path runs. The fast path used to answer "main"
 			// here, which was both a silent divergence and a URL no forge would
-			// serve, so it now refuses too — the behaviour gopen had before the
+			// serve, so it now refuses too: the behaviour gopen had before the
 			// fast path existed.
 			name:   "unborn branch, before the first commit",
 			remote: "origin",
@@ -2502,7 +2580,7 @@ func TestDifferential_ErrorCases(t *testing.T) {
 			// A bare `url` line: git records a NULL value and dies with
 			// "missing value for 'remote.x.url'" on any remote lookup, origin's
 			// included. Answering with origin's perfectly good URL would still
-			// be a divergence — git refuses to run at all.
+			// be a divergence: git refuses to run at all.
 			name:   "valueless remote url key elsewhere in the config",
 			remote: "origin",
 			build: func(t *testing.T) string {
@@ -2601,4 +2679,17 @@ func BenchmarkGetRepoContext(b *testing.B) {
 			}
 		}
 	})
+}
+
+// The relative path becomes a URL path, so it must use forward slashes on every
+// OS: escapeURLPath would percent-encode a Windows backslash.
+func TestRelativeToRootUsesForwardSlashes(t *testing.T) {
+	root := t.TempDir()
+	got, err := relativeToRoot(root, filepath.Join(root, "pkg", "util", "helper.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "pkg/util/helper.go" {
+		t.Errorf("relativeToRoot() = %q, want %q", got, "pkg/util/helper.go")
+	}
 }

@@ -2,11 +2,13 @@ package main
 
 import (
 	"fmt"
-	"os"
+	"io"
+	"strconv"
 	"strings"
 )
 
 type config struct {
+	help       bool
 	version    bool
 	remoteName string
 	copy       bool
@@ -17,12 +19,13 @@ type config struct {
 	paths      []string
 }
 
-func usage() {
-	fmt.Fprintf(os.Stderr, `Usage: gopen [flags] [path]
+func usage(w io.Writer) {
+	_, _ = fmt.Fprint(w, `Usage: gopen [flags] [path]
 
 Open a Git repository path in the browser at the current branch.
 
 Flags:
+  -h, --help           Show this help
   -v, --version        Print version information
   -c, --copy           Copy URL to clipboard instead of opening browser
   -p, --print          Print the URL to stdout and exit (no browser, no clipboard)
@@ -62,6 +65,8 @@ func parseArgs(args []string) (config, error) {
 		}
 
 		switch arg {
+		case "-h", "--help":
+			cfg.help = true
 		case "-v", "--version":
 			cfg.version = true
 		case "-c", "--copy":
@@ -96,7 +101,7 @@ func parseArgs(args []string) (config, error) {
 			}
 		case "--":
 			cfg.paths = append(cfg.paths, args[i+1:]...)
-			return cfg, nil
+			return cfg, validate(cfg)
 		default:
 			switch {
 			case strings.HasPrefix(arg, "--remote="):
@@ -107,6 +112,9 @@ func parseArgs(args []string) (config, error) {
 				cfg.commit = arg[len("--commit="):]
 			case strings.HasPrefix(arg, "--completion="):
 				cfg.completion = arg[len("--completion="):]
+				if !isKnownShell(cfg.completion) {
+					return cfg, fmt.Errorf("unknown shell %q for --completion (want bash, zsh or fish)", cfg.completion)
+				}
 			case len(arg) > 2 && arg[0] == '-' && arg[1] == 'r':
 				cfg.remoteName = arg[2:] // -rorigin
 			case len(arg) > 2 && arg[0] == '-' && arg[1] == 'l':
@@ -118,7 +126,41 @@ func parseArgs(args []string) (config, error) {
 			}
 		}
 	}
-	return cfg, nil
+	return cfg, validate(cfg)
+}
+
+// validate rejects the values parseArgs accepts syntactically but that would
+// otherwise be ignored or turned into a broken URL.
+func validate(cfg config) error {
+	if len(cfg.paths) > 1 {
+		return fmt.Errorf("only one path can be opened, got %d", len(cfg.paths))
+	}
+	if cfg.line != "" && !isLineRange(cfg.line) {
+		return fmt.Errorf("invalid line %q (want N or N-M, with N <= M)", cfg.line)
+	}
+	return nil
+}
+
+// isLineRange reports whether s is "N" or "N-M" with 1 <= N <= M.
+func isLineRange(s string) bool {
+	startStr, endStr, isRange := strings.Cut(s, "-")
+	start, ok := parseLineNumber(startStr)
+	if !ok {
+		return false
+	}
+	if !isRange {
+		return true
+	}
+	end, ok := parseLineNumber(endStr)
+	return ok && end >= start
+}
+
+func parseLineNumber(s string) (int, bool) {
+	if s == "" || strings.TrimLeft(s, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil && n >= 1
 }
 
 func isKnownShell(s string) bool {

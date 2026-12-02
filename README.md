@@ -18,7 +18,7 @@ Open your git repository in the browser at the current branch and directory. Sim
 - 🖨️ **Print mode**: Print the URL to stdout for scripting, no browser or clipboard (takes precedence over `--copy`)
 - 🔖 **Commit links**: Open a specific commit page or file at a given commit
 - 🐚 **Shell completion**: Built-in completion for bash, zsh, and fish
-- 🔄 Converts git:// and ssh:// URLs to HTTPS automatically
+- 🔄 Converts SSH, git:// and CodeCommit remotes to web URLs, dropping credentials
 - 🌐 Supports GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Gogs, AWS CodeCommit
 - 💻 Cross-platform (macOS, Linux, Windows)
 - ⚡ Zero dependencies
@@ -123,7 +123,13 @@ gopen --completion=zsh           # explicit shell (bash, zsh, fish)
 # Show version
 gopen -v
 gopen --version
+
+# Show help
+gopen -h
+gopen --help
 ```
+
+`-l` takes `N` or `N-M` with `N <= M`, and gopen opens one path at a time: anything else is an error.
 
 ## Examples
 
@@ -223,13 +229,13 @@ git open -r upstream
 ## Shell completion
 
 ```bash
-# zsh — add to ~/.zshrc
+# zsh: add to ~/.zshrc
 eval "$(gopen --completion=zsh)"
 
-# bash — add to ~/.bashrc
+# bash: add to ~/.bashrc
 eval "$(gopen --completion=bash)"
 
-# fish — add to ~/.config/fish/config.fish
+# fish: add to ~/.config/fish/config.fish
 gopen --completion=fish | source
 ```
 
@@ -250,14 +256,20 @@ After reloading your shell, `gopen --<Tab>` completes flags and `gopen <Tab>` co
 
 ## Supported Git URL Formats
 
-All git URL formats are automatically converted to HTTPS:
+The forge is detected from the remote's host (a self-hosted GitLab, Gitea or Gogs served under `/gitlab/`, `/gitea/` or `/gogs/` is recognised too). Remote URLs are converted to the repository's web URL, credentials and SSH ports are dropped, and a remote with no web host (a local path, `file://`) is an error:
 
 ```bash
-git@github.com:user/repo.git              → https://github.com/user/repo
-ssh://git@github.com/user/repo.git        → https://github.com/user/repo
-git://github.com/user/repo.git            → https://github.com/user/repo
-https://github.com/user/repo.git          → https://github.com/user/repo
+git@github.com:user/repo.git                          → https://github.com/user/repo
+ssh://git@gitlab.example:2222/user/repo.git           → https://gitlab.example/user/repo
+git://github.com/user/repo.git                        → https://github.com/user/repo
+https://user:token@github.com/user/repo.git           → https://github.com/user/repo
+git@ssh.dev.azure.com:v3/org/project/repo             → https://dev.azure.com/org/project/_git/repo
+https://git-codecommit.eu-west-1.amazonaws.com/v1/repos/repo
+  → https://eu-west-1.console.aws.amazon.com/codesuite/codecommit/repositories/repo
+codecommit::eu-west-1://repo                          → same console URL
 ```
+
+On a detached HEAD, gopen opens the tree at the checked-out commit instead of a branch.
 
 ## How it works
 
@@ -269,7 +281,7 @@ Two known gaps are documented in the source and fall outside that guarantee: the
 
 - Git installed and in PATH
 - Go 1.27+ (for building from source)
-- **macOS**: 13 Ventura or later — Go 1.27 dropped support for earlier releases
+- **macOS**: 13 Ventura or later: Go 1.27 dropped support for earlier releases
 - **Linux clipboard feature**: `wl-copy` (Wayland), `xclip`, or `xsel`
 
 ## Development
@@ -292,7 +304,7 @@ staticcheck ./...
 
 Releases are cut automatically from [Conventional Commits](https://www.conventionalcommits.org/):
 
-1. Push (or merge) commits to `main` — `feat:` bumps the minor, `fix:` the patch,
+1. Push (or merge) commits to `main`: `feat:` bumps the minor, `fix:` the patch,
    a breaking change the minor while the project is still `0.x`. Every other type
    (`chore:`, `docs:`, `ci:`, `perf:`, `refactor:`, `test:`) releases nothing, so
    mark a change with `fix:` if it needs to ship on its own

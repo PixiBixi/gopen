@@ -15,8 +15,13 @@ func main() {
 	cfg, err := parseArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n\n", err)
-		usage()
+		usage(os.Stderr)
 		os.Exit(1)
+	}
+
+	if cfg.help {
+		usage(os.Stdout)
+		os.Exit(0)
 	}
 
 	if cfg.version {

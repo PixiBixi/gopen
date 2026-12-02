@@ -158,9 +158,9 @@ func TestParseArgs(t *testing.T) {
 
 		// Double dash separator
 		{
-			name: "double dash passes remaining as paths",
-			args: []string{"--", "-notaflag", "file.go"},
-			want: config{remoteName: "origin", paths: []string{"-notaflag", "file.go"}},
+			name: "double dash passes the next arg as a path",
+			args: []string{"--", "-notaflag"},
+			want: config{remoteName: "origin", paths: []string{"-notaflag"}},
 		},
 		{
 			name: "flags before double dash are parsed",
@@ -168,7 +168,23 @@ func TestParseArgs(t *testing.T) {
 			want: config{remoteName: "origin", copy: true, paths: []string{"file.go"}},
 		},
 
+		// Help
+		{name: "help short", args: []string{"-h"}, want: config{remoteName: "origin", help: true}},
+		{name: "help long", args: []string{"--help"}, want: config{remoteName: "origin", help: true}},
+
+		// Line ranges
+		{name: "line range", args: []string{"-l", "42-50"}, want: config{remoteName: "origin", line: "42-50"}},
+		{name: "single-line range", args: []string{"--line=7-7"}, want: config{remoteName: "origin", line: "7-7"}},
+
 		// Errors
+		{name: "line is not a number", args: []string{"-l", "abc"}, wantErr: true},
+		{name: "line zero", args: []string{"-l0"}, wantErr: true},
+		{name: "line range reversed", args: []string{"-l", "50-42"}, wantErr: true},
+		{name: "line range open-ended", args: []string{"-l", "42-"}, wantErr: true},
+		{name: "line with a sign", args: []string{"-l", "+4"}, wantErr: true},
+		{name: "completion equals an unknown shell", args: []string{"--completion=csh"}, wantErr: true},
+		{name: "two paths", args: []string{"a.go", "b.go"}, wantErr: true},
+		{name: "two paths after a double dash", args: []string{"--", "a.go", "b.go"}, wantErr: true},
 		{
 			name:    "unknown flag",
 			args:    []string{"--unknown"},
