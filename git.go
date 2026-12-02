@@ -114,7 +114,7 @@ func repoContextViaGit(targetPath, remoteName string) (repoContext, error) {
 
 	baseURL, err := remoteWebURL(remoteURL)
 	if err != nil {
-		return repoContext{}, err
+		return repoContext{}, fmt.Errorf("remote %q: %w", remoteName, err)
 	}
 
 	return repoContext{

@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // --- remoteWebURL ---
 
@@ -68,6 +71,18 @@ func TestRemoteWebURLRefusesNonWebRemotes(t *testing.T) {
 				t.Errorf("remoteWebURL(%q) = %q, want an error", remote, got)
 			}
 		})
+	}
+}
+
+// The error must not echo the remote: a parse failure happens before the
+// userinfo could be stripped, so the token would reach the terminal.
+func TestRemoteWebURLErrorHidesCredentials(t *testing.T) {
+	_, err := remoteWebURL("https://user:tok3n@host.example:abc/o/r.git")
+	if err == nil {
+		t.Fatal("want an error for an invalid port")
+	}
+	if strings.Contains(err.Error(), "tok3n") {
+		t.Errorf("error leaks the credentials: %v", err)
 	}
 }
 

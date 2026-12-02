@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -290,7 +291,7 @@ func buildWebURL(ctx repoContext, lineNumber, commitHash string) string {
 func remoteWebURL(remote string) (string, error) {
 	scheme, host, path, ok := splitRemote(remote)
 	if !ok || host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " \t/\\") {
-		return "", fmt.Errorf("remote URL %q does not point at a web host", remote)
+		return "", errors.New("remote URL does not point at a web host") // never echo it: it may carry credentials
 	}
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	host, path = forgeWebLocation(strings.ToLower(host), path)
