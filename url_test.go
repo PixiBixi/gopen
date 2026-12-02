@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // --- remoteWebURL ---
 
@@ -35,6 +38,12 @@ func TestRemoteWebURL(t *testing.T) {
 		{"https://git-codecommit.eu-west-1.amazonaws.com/v1/repos/demo", "https://eu-west-1.console.aws.amazon.com/codesuite/codecommit/repositories/demo"},
 		{"ssh://git-codecommit.us-east-1.amazonaws.com/v1/repos/demo", "https://us-east-1.console.aws.amazon.com/codesuite/codecommit/repositories/demo"},
 		{"codecommit::eu-west-3://profile@demo", "https://eu-west-3.console.aws.amazon.com/codesuite/codecommit/repositories/demo"},
+		// IPv6 hosts keep their brackets, the SSH port still goes
+		{"ssh://git@[2001:db8::1]:2222/acme/demo.git", "https://[2001:db8::1]/acme/demo"},
+		{"git@[2001:db8::1]:acme/demo.git", "https://[2001:db8::1]/acme/demo"},
+		{"[2001:db8::1]:acme/demo.git", "https://[2001:db8::1]/acme/demo"},
+		{"[git.example:2222]:acme/demo.git", "https://git.example/acme/demo"},
+		{"https://[2001:db8::1]:8443/acme/demo.git", "https://[2001:db8::1]:8443/acme/demo"},
 	}
 
 	for _, tt := range tests {
@@ -68,6 +77,18 @@ func TestRemoteWebURLRefusesNonWebRemotes(t *testing.T) {
 				t.Errorf("remoteWebURL(%q) = %q, want an error", remote, got)
 			}
 		})
+	}
+}
+
+// The error must not echo the remote: a parse failure happens before the
+// userinfo could be stripped, so the token would reach the terminal.
+func TestRemoteWebURLErrorHidesCredentials(t *testing.T) {
+	_, err := remoteWebURL("https://user:tok3n@host.example:abc/o/r.git")
+	if err == nil {
+		t.Fatal("want an error for an invalid port")
+	}
+	if strings.Contains(err.Error(), "tok3n") {
+		t.Errorf("error leaks the credentials: %v", err)
 	}
 }
 

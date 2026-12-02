@@ -23,7 +23,8 @@ func buildOpenCmd(url, goos string) (*exec.Cmd, error) {
 	case "linux":
 		return exec.Command("xdg-open", url), nil
 	case "windows":
-		return exec.Command("cmd", "/c", "start", url), nil
+		// Not "cmd /c start": cmd.exe would read & | ^ in the URL as shell syntax.
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", url), nil
 	default:
 		return nil, fmt.Errorf("unsupported platform: %s", goos)
 	}

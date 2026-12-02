@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 )
@@ -46,8 +48,8 @@ func escapeURLPath(p string) string {
 
 // escapeURLSegment percent-encodes one component. url.PathEscape is NOT enough:
 // it leaves the sub-delimiters &, $ and = raw, and a raw & from a git-legal
-// branch name both truncates the URL and separates commands in
-// `cmd /c start <url>` on Windows. Do NOT swap this back to PathEscape.
+// branch name splits the Azure DevOps query (?version=GB<ref>&path=...). Do
+// NOT swap this back to PathEscape.
 func escapeURLSegment(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
@@ -290,7 +292,7 @@ func buildWebURL(ctx repoContext, lineNumber, commitHash string) string {
 func remoteWebURL(remote string) (string, error) {
 	scheme, host, path, ok := splitRemote(remote)
 	if !ok || host == "" || strings.HasPrefix(host, "-") || strings.ContainsAny(host, " \t/\\") {
-		return "", fmt.Errorf("remote URL %q does not point at a web host", remote)
+		return "", errors.New("remote URL does not point at a web host") // never echo it: it may carry credentials
 	}
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
 	host, path = forgeWebLocation(strings.ToLower(host), path)
@@ -321,9 +323,26 @@ func splitRemote(remote string) (scheme, host, path string, ok bool) {
 		case "http", "https":
 			return u.Scheme, u.Host, u.EscapedPath(), true // u.Host keeps the web port, not the userinfo
 		case "ssh", "git", "git+ssh", "ssh+git":
-			return "https", u.Hostname(), u.EscapedPath(), true
+			return "https", bracketIPv6(u.Hostname()), u.EscapedPath(), true
 		}
 		return "", "", "", false
+	}
+
+	// scp-like with a bracketed host: [user@][2001:db8::1]:path, or git's
+	// [host:port]:path, whose port is not the web one either.
+	if open := strings.IndexByte(remote, '['); open >= 0 && (open == 0 || remote[open-1] == '@') &&
+		!strings.ContainsAny(remote[:open], ":/") {
+		end := strings.Index(remote[open:], "]:")
+		if end < 0 {
+			return "", "", "", false
+		}
+		host = remote[open+1 : open+end]
+		if net.ParseIP(host) == nil {
+			if i := strings.LastIndexByte(host, ':'); i >= 0 {
+				host = host[:i]
+			}
+		}
+		return "https", bracketIPv6(host), remote[open+end+2:], true
 	}
 
 	// scp-like [user@]host:path. git reads it so only when the colon comes
@@ -359,4 +378,13 @@ func forgeWebLocation(host, path string) (string, string) {
 		return region + ".console.aws.amazon.com", pathJoin("codesuite/codecommit/repositories", parts[2])
 	}
 	return host, path
+}
+
+// bracketIPv6 restores the brackets an IPv6 literal needs inside a URL, which
+// url.Hostname and the scp-like parsing strip.
+func bracketIPv6(host string) string {
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
 }
