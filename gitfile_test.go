@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -425,6 +426,9 @@ func TestBranchIsBorn(t *testing.T) {
 		if !branchIsBorn(dir, "main") {
 			t.Error("a packed ref must count as born")
 		}
+		if branchIsBorn(dir, "mai") {
+			t.Error("a partial ref name must not match")
+		}
 		if branchIsBorn(dir, "v1") {
 			t.Error("a tag must not satisfy a branch lookup")
 		}
@@ -455,6 +459,22 @@ func TestBranchIsBorn(t *testing.T) {
 			t.Error("a directory shadowing the ref path is not a loose ref; it must not count as born")
 		}
 	})
+}
+
+func BenchmarkBranchIsBornPackedRefs(b *testing.B) {
+	dir := b.TempDir()
+	var refs strings.Builder
+	for i := range 100_000 {
+		fmt.Fprintf(&refs, "9f2c1b7e4a8d3f6019b5c2e7a4d8f1b3c6e9a2d5 refs/heads/branch-%06d\n", i)
+	}
+	writeFile(b, filepath.Join(dir, "packed-refs"), refs.String())
+
+	b.ReportAllocs()
+	for b.Loop() {
+		if !branchIsBorn(dir, "branch-099999") {
+			b.Fatal("last packed branch not found")
+		}
+	}
 }
 
 // --- discoverGitDir ---
@@ -1819,6 +1839,17 @@ func TestDifferential_FastPathMatchesGit(t *testing.T) {
 				root := newTmpGitRepo(t)
 				runGit(t, root, "remote", "add", "origin", "https://github.com/example/repo.git")
 				runGit(t, root, "checkout", "-q", "-b", "feature/foo/bar")
+				return root
+			},
+		},
+		{
+			name:   "current branch in packed-refs",
+			remote: "origin",
+			build: func(t *testing.T) string {
+				root := newTmpGitRepo(t)
+				runGit(t, root, "remote", "add", "origin", "https://github.com/example/repo.git")
+				runGit(t, root, "checkout", "-q", "-b", "topic/packed")
+				runGit(t, root, "pack-refs", "--all")
 				return root
 			},
 		},
