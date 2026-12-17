@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -287,11 +288,11 @@ func branchIsBorn(commonDir, branch string) bool {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		// "<oid> <refname>", with "# " header lines and "^<oid>" peel lines.
-		line := sc.Text()
-		if line == "" || line[0] == '#' || line[0] == '^' {
+		line := sc.Bytes()
+		if len(line) == 0 || line[0] == '#' || line[0] == '^' {
 			continue
 		}
-		if _, name, ok := strings.Cut(line, " "); ok && name == ref {
+		if i := bytes.IndexByte(line, ' '); i >= 0 && string(line[i+1:]) == ref {
 			return true
 		}
 	}
